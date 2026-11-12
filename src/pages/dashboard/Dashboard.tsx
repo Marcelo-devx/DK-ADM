@@ -302,20 +302,27 @@ const getPresetRange = (preset: PeriodPreset): { start: string; end: string } =>
 const DashboardPage = () => {
   const [startDate, setStartDate] = useState(format(startOfMonth(new Date()), "yyyy-MM-dd"));
   const [endDate, setEndDate] = useState(format(new Date(), "yyyy-MM-dd"));
+  const [draftStartDate, setDraftStartDate] = useState(startDate);
+  const [draftEndDate, setDraftEndDate] = useState(endDate);
   const [activePreset, setActivePreset] = useState<PeriodPreset>("thisMonth");
 
   const applyPreset = (preset: PeriodPreset) => {
     const { start, end } = getPresetRange(preset);
     setStartDate(start);
     setEndDate(end);
+    setDraftStartDate(start);
+    setDraftEndDate(end);
     setActivePreset(preset);
   };
 
   const handleManualDateChange = (field: "start" | "end", value: string) => {
-    if (field === "start") setStartDate(value);
-    else setEndDate(value);
+    if (field === "start") setDraftStartDate(value);
+    else setDraftEndDate(value);
     setActivePreset("custom");
   };
+
+  const hasPendingDates = draftStartDate !== startDate || draftEndDate !== endDate;
+  const invalidRange = !draftStartDate || !draftEndDate || draftStartDate > draftEndDate;
 
   const { data: stats, isLoading: isLoadingStats, refetch: refetchStats, isFetching: isFetchingStats } = useQuery({
     queryKey: ["dashboardFinancialStats", startDate, endDate],
@@ -375,33 +382,55 @@ const DashboardPage = () => {
               </Button>
             ))}
           </div>
-          <div className="flex flex-wrap items-end gap-2">
+          <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+            event.preventDefault();
+            if (invalidRange || isFetchingStats) return;
+            if (hasPendingDates) {
+              setStartDate(draftStartDate);
+              setEndDate(draftEndDate);
+            } else {
+              refetchStats();
+            }
+          }}>
             <div className="flex items-center gap-2">
               <Calendar className="w-4 h-4 text-muted-foreground shrink-0" />
               <div className="flex flex-col">
-                <span className="text-[10px] font-bold uppercase text-muted-foreground">De</span>
+                <label htmlFor="dashboard-start-date" className="text-[10px] font-bold uppercase text-muted-foreground">De</label>
                 <Input
+                  id="dashboard-start-date"
                   type="date"
-                  value={startDate}
+                  required
+                  value={draftStartDate}
                   onChange={(e) => handleManualDateChange("start", e.target.value)}
                   className="h-8 w-36 text-xs"
                 />
               </div>
             </div>
             <div className="flex flex-col">
-              <span className="text-[10px] font-bold uppercase text-muted-foreground">Até</span>
+              <label htmlFor="dashboard-end-date" className="text-[10px] font-bold uppercase text-muted-foreground">Até</label>
               <Input
+                id="dashboard-end-date"
                 type="date"
-                value={endDate}
+                required
+                value={draftEndDate}
                 onChange={(e) => handleManualDateChange("end", e.target.value)}
                 className="h-8 w-36 text-xs"
               />
             </div>
+            <Button type="submit" size="sm" className="h-8 text-xs" disabled={invalidRange || isFetchingStats}>
+              Aplicar filtro
+            </Button>
             {activePreset === "custom" && (
               <Badge variant="secondary" className="h-6 text-[10px] font-semibold">Período personalizado</Badge>
             )}
-            <span className="text-xs text-muted-foreground italic">Filtro aplicado nos KPIs financeiros abaixo</span>
-          </div>
+            <span className="text-xs text-muted-foreground italic" aria-live="polite">
+              {invalidRange
+                ? "Preencha as datas com o início igual ou anterior ao fim."
+                : hasPendingDates
+                  ? "Datas alteradas. Clique em Aplicar filtro para atualizar os indicadores."
+                  : "Filtro aplicado nos KPIs financeiros abaixo"}
+            </span>
+          </form>
         </div>
       </div>
 
