@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>PDF com logo original — DON DK</title>
+  <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f8fafc;color:#172033;font:16px/1.6 system-ui,sans-serif}main{max-width:520px;margin:24px;padding:36px;background:white;border:1px solid #e2e8f0;border-radius:16px}h1{font-size:24px}p{color:#64748b}a,button{display:inline-block;background:#245de0;color:white;padding:12px 18px;border:0;border-radius:8px;text-decoration:none;font:inherit;cursor:pointer}[hidden]{display:none}</style>
+</head>
+<body>
+<main>
+  <h1>PDF com a logo original DON DK</h1>
+  <p id="status" role="status" aria-live="polite">Buscando a imagem original e preparando o PDF…</p>
+  <p>Somente a logo é substituída. A capa, o sumário, os dados e os gráficos permanecem no mesmo documento de 9 páginas.</p>
+  <a id="download" hidden download="relatorio-vendas-maio-outubro-2026-logo-original.pdf">Baixar PDF com logo original</a>
+  <button id="retry" hidden>Tentar novamente</button>
+</main>
+<script>
+const logoUrl = 'https://jrlozhhvwqfmjtkmvukf.supabase.co/storage/v1/object/public/product-images/products/1785066009421-2zmqag.png';
+const status = document.getElementById('status');
+const download = document.getElementById('download');
+const retry = document.getElementById('retry');
+let downloadUrl;
+const hexByte = Array.from({length:256}, (_, i) => i.toString(16).padStart(2, '0'));
+
+function parsePng(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(0) !== 0x89504e47 || view.getUint32(4) !== 0x0d0a1a0a) throw new Error('O arquivo original não é um PNG válido.');
+  const width = view.getUint32(16), height = view.getUint32(20);
+  const color = bytes[25];
+  if (bytes[24] !== 8 || ![2,6].includes(color) || bytes[28] !== 0) return null;
+  const parts = [];
+  for (let p = 8; p < bytes.length;) {
+    const length = view.getUint32(p);
+    const type = String.fromCharCode(...bytes.subarray(p+4,p+8));
+    if (type === 'IDAT') {
+      let part = '';
+      for (let i=p+8;i<p+8+length;i++) part += hexByte[bytes[i]];
+      parts.push(part);
+    }
+    p += length + 12;
+  }
+  return {width,height,color,hex:parts.join('')+'>'};
+}
+
+async function prepare() {
+  download.hidden = true;
+  retry.hidden = true;
+  status.textContent = 'Buscando a logo original nas configurações do banco…';
+  try {
+    const [imageResponse, pdfResponse] = await Promise.all([
+      fetch(logoUrl, {cache:'no-store'}),
+      fetch('/relatorio-vendas-maio-outubro-2026.pdf', {cache:'no-store'})
+    ]);
+    if (!imageResponse.ok) throw new Error('Não foi possível baixar a logo original.');
+    if (!pdfResponse.ok) throw new Error('Não foi possível abrir o relatório atual.');
+    const imageBlob = await imageResponse.blob();
+    const bitmap = await createImageBitmap(imageBlob);
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext('2d', {willReadFrequently:true});
+    ctx.drawImage(bitmap,0,0);
+    bitmap.close();
+    const pixels = ctx.getImageData(0,0,canvas.width,canvas.height).data;
+    let left=canvas.width, right=-1, top=canvas.height, bottom=-1;
+    for (let y=0;y<canvas.height;y++) for (let x=0;x<canvas.width;x++) {
+      const i=(y*canvas.width+x)*4;
+      if (pixels[i+3]>32 && Math.min(pixels[i],pixels[i+1],pixels[i+2])<235) {
+        left=Math.min(left,x); right=Math.max(right,x); top=Math.min(top,y); bottom=Math.max(bottom,y);
+      }
+    }
+    if (right<left) throw new Error('Não foi possível identificar a marca na imagem original.');
+    let png = parsePng(new Uint8Array(await imageBlob.arrayBuffer()));
+    if (!png) {
+      const converted = await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+      if (!converted) throw new Error('Não foi possível incorporar a logo.');
+      png = parsePng(new Uint8Array(await converted.arrayBuffer()));
+      if (!png) throw new Error('Formato de imagem não suportado.');
+    }
+    const source = await pdfResponse.text();
+    const objects=[];
+    for (const match of source.matchAll(/(\d+) 0 obj\n([\s\S]*?)\nendobj/g)) objects[Number(match[1])-1]=match[2];
+    if (objects.length!==32 || !objects[1].includes('/Count 9') || !objects[18].includes('/DKLogo 22 0 R')) throw new Error('O relatório mudou. Este download requer o PDF de 9 páginas com capa e sumário.');
+    const originalStream = objects[19];
+    const start = originalStream.indexOf('stream\n')+7;
+    const finish = originalStream.lastIndexOf('endstream');
+    let cover = originalStream.slice(start,finish);
+    const markPattern = /q [^\n]* \/DKLogo Do Q\n/g;
+    if ((cover.match(markPattern)||[]).length!==1) throw new Error('Não foi possível localizar a logo da capa.');
+    // Mantém a área da logo na capa; usa os pixels originais, sem reduzir sua resolução.
+    const box={x:232.5,y:163,width:130,height:109.2};
+    const contentWidth=right-left+1, contentHeight=bottom-top+1;
+    const scale=Math.min(box.width/contentWidth,box.height/contentHeight);
+    const visibleX=box.x+(box.width-contentWidth*scale)/2;
+    const visibleY=box.y+(box.height-contentHeight*scale)/2;
+    const x=visibleX-left*scale, y=visibleY-top*scale;
+    const operation=`q ${box.x} ${842-box.y-box.height} ${box.width} ${box.height} re W n ${png.width*scale} 0 0 ${png.height*scale} ${x} ${842-y-png.height*scale} cm /DKLogo Do Q\n`;
+    cover=cover.replace(markPattern,operation);
+    objects[19]=`<< /Length ${cover.length} >>\nstream\n${cover}endstream`;
+    const colors=png.color===6?4:3;
+    const colorSpace=png.color===6?'[/DeviceN [/DKRed /DKGreen /DKBlue /DKAlpha] /DeviceRGB 23 0 R]':'/DeviceRGB';
+    objects[21]=`<< /Type /XObject /Subtype /Image /Width ${png.width} /Height ${png.height} /BitsPerComponent 8 /ColorSpace ${colorSpace} /Filter [/ASCIIHexDecode /FlateDecode] /DecodeParms [null << /Predictor 15 /Colors ${colors} /BitsPerComponent 8 /Columns ${png.width} >>] /Length ${png.hex.length} >>\nstream\n${png.hex}\nendstream`;
+    // Apenas a imagem e seu posicionamento interno são modificados; todos os demais objetos são preservados.
+    let pdf='%PDF-1.4\n';
+    const offsets=[0];
+    objects.forEach((object,i)=>{offsets.push(pdf.length);pdf+=`${i+1} 0 obj\n${object}\nendobj\n`;});
+    const xref=pdf.length;
+    pdf+=`xref\n0 ${objects.length+1}\n0000000000 65535 f \n`;
+    offsets.slice(1).forEach(offset=>{pdf+=`${String(offset).padStart(10,'0')} 00000 n \n`;});
+    pdf+=`trailer\n<< /Size ${objects.length+1} /Root 1 0 R /Info 21 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    if (/[^\x00-\x7f]/.test(pdf)) throw new Error('Não foi possível validar o arquivo PDF.');
+    if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+    downloadUrl=URL.createObjectURL(new Blob([pdf],{type:'application/pdf'}));
+    download.href=downloadUrl;
+    download.hidden=false;
+    status.textContent=`PDF pronto com a logo original (${png.width} × ${png.height} pixels), sem reduzir a resolução. As 9 páginas foram mantidas.`;
+    download.click();
+  } catch (error) {
+    status.textContent=error instanceof Error?error.message:'Não foi possível preparar o PDF.';
+    retry.hidden=false;
+  }
+}
+retry.addEventListener('click',prepare);
+prepare();
+</script>
+</body>
+</html>
