@@ -227,7 +227,7 @@ const Sidebar = () => {
         {({ isActive }) => (<><Bike className={iconClass("text-indigo-600", isActive)} />Fretes e Taxa</>)}
       </NavLink>
       <NavLink to="/dashboard/client-vip" className={navLinkClass}>
-        {({ isActive }) => (<><Crown className={iconClass("text-amber-500", isActive)} />Cliente VIP</>)}
+        {({ isActive }) => (<><Crown className={iconClass("text-amber-500", isActive)} />Cliente VIP / COP</>)}
       </NavLink>
 
       {/* ADMINISTRAÇÃO */}
@@ -333,7 +333,7 @@ const Sidebar = () => {
         {({ isActive }) => (<><Bike className={iconClass("text-indigo-600", isActive)} />Fretes e Taxa</>)}
       </NavLink>
       <NavLink to="/dashboard/client-vip" className={navLinkClass}>
-        {({ isActive }) => (<><Crown className={iconClass("text-amber-500", isActive)} />Cliente VIP</>)}
+        {({ isActive }) => (<><Crown className={iconClass("text-amber-500", isActive)} />Cliente VIP / COP</>)}
       </NavLink>
 
       {/* CLIENTES */}
@@ -440,7 +440,7 @@ const Sidebar = () => {
             </NavLink>
             {isGerente && (
               <NavLink to="/dashboard/client-vip" className={navLinkClass}>
-                {({ isActive }) => (<><Crown className={iconClass("text-amber-500", isActive)} />Cliente VIP</>)}
+                {({ isActive }) => (<><Crown className={iconClass("text-amber-500", isActive)} />Cliente VIP / COP</>)}
               </NavLink>
             )}
           </>

@@ -9,16 +9,20 @@ export interface VipSearchResult {
   phone: string | null;
   cpf_cnpj: string | null;
   is_vip: boolean;
+  is_cop: boolean;
 }
+
+export type ClientBadgeType = 'none' | 'vip' | 'cop';
 
 async function searchProfiles(searchTerm: string): Promise<VipSearchResult[]> {
   if (!searchTerm.trim()) return [];
+  const pattern = `"%${searchTerm.trim().replace(/\\/g, '\\\\').replace(/"/g, '\\"')}%"`;
 
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, first_name, last_name, email, phone, cpf_cnpj, is_vip')
+    .select('id, first_name, last_name, email, phone, cpf_cnpj, is_vip, is_cop')
     .or(
-      `first_name.ilike.%${searchTerm}%,last_name.ilike.%${searchTerm}%,email.ilike.%${searchTerm}%,cpf_cnpj.ilike.%${searchTerm}%`
+      `first_name.ilike.${pattern},last_name.ilike.${pattern},email.ilike.${pattern},cpf_cnpj.ilike.${pattern}`
     )
     .order('first_name', { ascending: true })
     .limit(20);
@@ -30,8 +34,8 @@ async function searchProfiles(searchTerm: string): Promise<VipSearchResult[]> {
 async function fetchVipClients(): Promise<VipSearchResult[]> {
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, first_name, last_name, email, phone, cpf_cnpj, is_vip')
-    .eq('is_vip', true)
+    .select('id, first_name, last_name, email, phone, cpf_cnpj, is_vip, is_cop')
+    .or('is_vip.eq.true,is_cop.eq.true')
     .order('first_name', { ascending: true });
 
   if (error) throw new Error(error.message);
@@ -52,19 +56,22 @@ export const useClientVip = (searchTerm: string) => {
     queryFn: fetchVipClients,
   });
 
-  const setVipMutation = useMutation({
-    mutationFn: async ({ userId, isVip }: { userId: string; isVip: boolean }) => {
-      const { error } = await supabase.rpc('set_client_vip', {
+  const setBadgeMutation = useMutation({
+    mutationFn: async ({ userId, badge }: { userId: string; badge: ClientBadgeType }) => {
+      const { error } = await supabase.rpc('set_client_badge', {
         target_user_id: userId,
-        vip: isVip,
+        badge,
       });
       if (error) throw new Error(error.message);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['clientVipSearch'] });
       queryClient.invalidateQueries({ queryKey: ['clientVipList'] });
+      queryClient.invalidateQueries({ queryKey: ['ordersAdmin'] });
+      queryClient.invalidateQueries({ queryKey: ['orderCustomer'] });
+      queryClient.invalidateQueries({ queryKey: ['profile'] });
     },
   });
 
-  return { searchQuery, vipListQuery, setVipMutation };
+  return { searchQuery, vipListQuery, setBadgeMutation };
 };

@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
+import { ClientBadge } from "@/components/dashboard/ClientBadge";
 import { Truck, CreditCard, QrCode, Ticket, User, Phone, MapPin, Fingerprint, Package, Heart, Mail, Gift, CheckCircle2, Loader2 } from "lucide-react";
 
 interface Order {
@@ -84,7 +85,7 @@ const fetchOrderItems = async (orderId: number): Promise<OrderItem[]> => {
 const fetchCustomerProfile = async (userId: string) => {
   const { data, error } = await supabase
     .from("profiles")
-    .select("first_name, last_name, phone, cpf_cnpj, email")
+    .select("first_name, last_name, phone, cpf_cnpj, email, is_cop")
     .eq("id", userId)
     .single();
   if (error) return null;
@@ -301,8 +302,9 @@ export const OrderDetailModal = ({ order, isOpen, onClose, onMarkDelivered, isMa
                     <User className="h-4 w-4" /> Dados do Cliente
                 </h4>
                 <div className="text-sm space-y-2">
-                    <div className="font-medium text-base">
-                        {customer?.first_name || order.profiles?.first_name} {customer?.last_name || order.profiles?.last_name}
+                    <div className="font-medium text-base flex flex-wrap items-center gap-2">
+                        <span>{customer?.first_name || order.profiles?.first_name} {customer?.last_name || order.profiles?.last_name}</span>
+                        {customer?.is_cop && <ClientBadge badge="cop" />}
                     </div>
                     <div className="flex items-center gap-2 text-muted-foreground">
                         <Mail className="h-3 w-3" />

@@ -56,6 +56,7 @@ import * as XLSX from 'xlsx';
 import { Card } from "@/components/ui/card";
 import { useUser } from "@/hooks/useUser";
 import { OrderMobileCard } from "@/components/dashboard/OrderMobileCard";
+import { ClientBadge } from "@/components/dashboard/ClientBadge";
 
 interface Order {
   id: number;
@@ -78,6 +79,7 @@ interface Order {
     phone: string | null;
     cpf_cnpj: string | null;
     is_vip: boolean | null;
+    is_cop: boolean | null;
   } | null;
   order_items: any[];
 }
@@ -184,11 +186,12 @@ const fetchLatestOrders = async (filters: Filters, hasFilters = false): Promise<
   let profilesMap = new Map<string, any>();
 
   if (userIds.length > 0) {
-    const { data: profilesData } = await supabase
+    const { data: profilesData, error: profilesError } = await supabase
       .from("profiles")
-      .select("id, first_name, last_name, email, phone, cpf_cnpj, is_vip")
+      .select("id, first_name, last_name, email, phone, cpf_cnpj, is_vip, is_cop")
       .in("id", userIds);
 
+    if (profilesError) throw new Error(profilesError.message);
     if (profilesData) {
       profilesMap = new Map(profilesData.map(p => [p.id, p]));
     }
@@ -1636,6 +1639,9 @@ const OrdersPage = () => {
                             <Badge className="gap-1 bg-amber-500 text-white text-[10px] px-1.5 py-0">
                               <Crown className="w-3 h-3" /> VIP
                             </Badge>
+                          )}
+                          {order.profiles?.is_cop && (
+                            <ClientBadge badge="cop" className="text-[10px] px-1.5 py-0" />
                           )}
                           {phone && canUseWhatsApp && (
                             <TooltipProvider>

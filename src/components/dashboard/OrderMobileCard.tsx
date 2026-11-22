@@ -11,6 +11,7 @@ import {
   DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger
 } from "@/components/ui/dropdown-menu";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ClientBadge } from "@/components/dashboard/ClientBadge";
 
 interface Order {
   id: number;
@@ -33,6 +34,7 @@ interface Order {
     phone: string | null;
     cpf_cnpj: string | null;
     is_vip: boolean | null;
+    is_cop: boolean | null;
   } | null;
   order_items: any[];
 }
@@ -273,6 +275,9 @@ export const OrderMobileCard = ({
                 <Badge className="gap-1 bg-amber-500 text-white text-[9px] px-1.5 py-0 shrink-0">
                   <Crown className="w-2.5 h-2.5" /> VIP
                 </Badge>
+              )}
+              {order.profiles?.is_cop && (
+                <ClientBadge badge="cop" className="text-[9px] px-1.5 py-0" />
               )}
             </p>
             <p className="text-xs text-muted-foreground font-mono">{formatPhone(phone || "")}</p>
