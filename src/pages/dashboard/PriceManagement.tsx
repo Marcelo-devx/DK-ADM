@@ -13,13 +13,25 @@ import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { sortVariantsBySpecification } from "@/utils/variantSort";
-import { PriceCostSummary, FIXED_DOLLAR_RATE, formatCost } from "@/components/dashboard/PriceCostSummary";
+import { PriceCostSummary, formatCost } from "@/components/dashboard/PriceCostSummary";
+import { CatalogExchangeAdjustment } from "@/components/dashboard/CatalogExchangeAdjustment";
 
 const PriceManagementPage = () => {
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState("");
   const [expandedProducts, setExpandedProducts] = useState<Record<number, boolean>>({});
   const [bulkPercent, setBulkPercent] = useState<string>("10");
+
+  const baseRateQuery = useQuery({
+    queryKey: ["priceManagementBaseRate"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("app_settings").select("value").eq("key", "price_base_dollar_rate").single();
+      if (error) throw error;
+      const rate = Number(data.value);
+      if (!Number.isFinite(rate) || rate <= 0) throw new Error("Cotação base inválida");
+      return rate;
+    },
+  });
 
   const dollarQuery = useQuery({
     queryKey: ["priceManagementDollar"],
@@ -140,10 +152,11 @@ const PriceManagementPage = () => {
       <Card className="border-blue-200 bg-blue-50/30">
         <CardContent className="flex flex-col gap-3 p-4 md:flex-row md:items-center md:justify-between">
           <div className="space-y-1">
-            <p className="font-semibold">Dólar prefixado: {formatCost(FIXED_DOLLAR_RATE)} <span className="mx-2 text-muted-foreground">·</span> Mercado: {dollarQuery.data ? formatCost(dollarQuery.data.rate) : dollarQuery.isPending ? "Consultando..." : "Indisponível"}</p>
+            <p className="font-semibold">Dólar base salvo: {baseRateQuery.data ? formatCost(baseRateQuery.data) : baseRateQuery.isPending ? "Carregando..." : "Indisponível"} <span className="mx-2 text-muted-foreground">·</span> Mercado: {dollarQuery.data ? formatCost(dollarQuery.data.rate) : dollarQuery.isPending ? "Consultando..." : "Indisponível"}</p>
             {dollarQuery.data && <p className="text-xs text-muted-foreground">{dollarQuery.data.source} · Cotação de {new Date(dollarQuery.data.quotedAt).toLocaleString("pt-BR")}</p>}
             {dollarQuery.isError && <p role="alert" className="text-xs text-red-600">Não foi possível atualizar a cotação.{dollarQuery.data ? " Exibindo a última consulta; confira a data acima." : " Tente novamente."}</p>}
-            <p className="text-xs text-muted-foreground">Custo estimado = custo base × dólar de mercado ÷ 5,50. O ajuste cambial não é o desconto Pix e não altera os preços cadastrados. Consulta automática a cada 5 minutos.</p>
+            {baseRateQuery.isError && <p role="alert" className="text-xs text-red-600">Não foi possível carregar a cotação base. O reajuste exige acesso de administrador ou gerente geral. <Button size="sm" variant="ghost" onClick={() => baseRateQuery.refetch()}>Tentar novamente</Button></p>}
+            <p className="text-xs text-muted-foreground">Custo estimado = custo base × dólar de mercado ÷ cotação base salva. A consulta não altera preços automaticamente; use o ajuste em massa para aplicar. Consulta automática a cada 5 minutos.</p>
           </div>
           <Button variant="outline" onClick={() => dollarQuery.refetch()} disabled={dollarQuery.isFetching} className="shrink-0">
             {dollarQuery.isFetching && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Atualizar cotação
@@ -151,11 +164,13 @@ const PriceManagementPage = () => {
         </CardContent>
       </Card>
 
+      <CatalogExchangeAdjustment baseRate={baseRateQuery.data} marketRate={dollarQuery.data?.rate} disabled={!baseRateQuery.data || isLoading || bulkUpdateMutation.isPending || updatePriceMutation.isPending} />
+
       <Card className="border-orange-200 bg-orange-50/30">
           <CardContent className="p-4 flex flex-col md:flex-row items-center justify-between gap-4">
               <div className="flex items-center gap-3">
                   <div className="p-2 bg-orange-100 rounded-lg text-orange-600"><Zap className="h-5 w-5" /></div>
-                  <div><p className="font-bold text-orange-900">Ajuste em Massa</p><p className="text-xs text-orange-700">Defina o desconto Pix padrão para a loja inteira.</p></div>
+                  <div><p className="font-bold text-orange-900">Desconto Pix em Massa</p><p className="text-xs text-orange-700">Defina o desconto Pix padrão para a loja inteira.</p></div>
               </div>
               <div className="flex items-center gap-3 w-full md:w-auto">
                   <div className="flex items-center gap-2 bg-white border rounded-lg px-3 py-1 shadow-sm"><Percent className="h-4 w-4 text-orange-500" /><Input type="number" value={bulkPercent} onChange={(e) => setBulkPercent(e.target.value)} className="w-16 border-none focus-visible:ring-0 h-8 font-bold p-0 text-center" /></div>
@@ -187,7 +202,7 @@ const PriceManagementPage = () => {
                   <TableRow key={product.id} className={cn(hasVariants && "bg-gray-50/30")}>
                     <TableCell>{hasVariants && <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setExpandedProducts(p => ({...p, [product.id]: !p[product.id]}))}>{expandedProducts[product.id] ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</Button>}</TableCell>
                     <TableCell><div className="flex flex-col"><span className="font-bold text-sm">{product.name}</span><span className="text-[10px] text-muted-foreground uppercase">{product.brand || 'Sem Marca'}</span></div></TableCell>
-                    <TableCell>{hasVariants ? <span className="text-xs text-muted-foreground">Consulte o custo de cada variação abaixo.</span> : <PriceCostSummary cost={product.cost_price} marketRate={dollarQuery.data?.rate} />}</TableCell>
+                    <TableCell>{hasVariants ? <span className="text-xs text-muted-foreground">Consulte o custo de cada variação abaixo.</span> : <PriceCostSummary cost={product.cost_price} baseRate={baseRateQuery.data} marketRate={dollarQuery.data?.rate} />}</TableCell>
                     <TableCell><div className="relative"><span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">R$</span><Input key={`price-${product.id}-${product.price}`} defaultValue={product.price?.toFixed(2)} onBlur={(e) => handleBlur(product.id, 'product', 'price', product.price, e.target.value)} className="pl-8 h-8 text-sm font-medium" disabled={hasVariants} /></div></TableCell>
                     <TableCell>{!hasVariants ? (<div className="relative"><Input key={`pct-${product.id}-${product.pix_price}`} defaultValue={calculatePercent(product.price, product.pix_price)} onBlur={(e) => handlePercentBlur(product.id, 'product', product.price, product.pix_price || 0, e.target.value)} className="pr-6 h-8 text-sm text-center font-bold text-orange-600" /><span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">%</span></div>) : (<Badge variant="secondary" className="text-[9px] w-full justify-center">Variações</Badge>)}</TableCell>
                     <TableCell><div className="relative"><span className="absolute left-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">R$</span><Input key={`pix-${product.id}-${product.pix_price}`} defaultValue={product.pix_price?.toFixed(2)} onBlur={(e) => handleBlur(product.id, 'product', 'pix_price', product.pix_price || 0, e.target.value)} className="pl-8 h-8 text-sm font-bold text-green-700 border-green-200 bg-green-50/30" disabled={hasVariants} /></div></TableCell>
@@ -196,7 +211,7 @@ const PriceManagementPage = () => {
                     <TableRow key={v.id} className="bg-white">
                       <TableCell></TableCell>
                       <TableCell className="pl-8"><div className="flex flex-wrap gap-2 text-xs text-muted-foreground items-center"><Package className="h-3 w-3" /><span className="font-bold">{v.flavors?.name || "Padrão"}</span>{v.color && <span className="flex items-center gap-1 opacity-70"><Palette className="w-2.5 h-2.5" /> {v.color}</span>}{v.volume_ml && <span className="opacity-70">{v.volume_ml}ml</span>}</div></TableCell>
-                      <TableCell><PriceCostSummary cost={v.cost_price} marketRate={dollarQuery.data?.rate} /></TableCell>
+                      <TableCell><PriceCostSummary cost={v.cost_price} baseRate={baseRateQuery.data} marketRate={dollarQuery.data?.rate} /></TableCell>
                       <TableCell><div className="relative"><span className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">R$</span><Input key={`v-price-${v.id}-${v.price}`} defaultValue={v.price?.toFixed(2)} onBlur={(e) => handleBlur(v.id, 'variant', 'price', v.price, e.target.value)} className="pl-8 h-7 text-xs border-dashed" /></div></TableCell>
                       <TableCell><div className="relative"><Input key={`v-pct-${v.id}-${v.pix_price}`} defaultValue={calculatePercent(v.price, v.pix_price)} onBlur={(e) => handlePercentBlur(v.id, 'variant', v.price, v.pix_price || 0, e.target.value)} className="pr-5 h-7 text-xs text-center border-dashed text-orange-600" /><span className="absolute right-1 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">%</span></div></TableCell>
                       <TableCell><div className="relative"><span className="absolute left-2 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">R$</span><Input key={`v-pix-${v.id}-${v.pix_price}`} defaultValue={v.pix_price?.toFixed(2)} onBlur={(e) => handleBlur(v.id, 'variant', 'pix_price', v.pix_price || 0, e.target.value)} className="pl-8 h-7 text-xs font-bold text-green-600 border-dashed border-green-100" /></div></TableCell>
