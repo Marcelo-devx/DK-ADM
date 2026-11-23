@@ -24,7 +24,7 @@ const PriceManagementPage = () => {
   const dollarQuery = useQuery({
     queryKey: ["priceManagementDollar"],
     queryFn: async () => {
-      const { data, error } = await supabase.functions.invoke("https://jrlozhhvwqfmjtkmvukf.supabase.co/functions/v1/get-dollar-rate");
+      const { data, error } = await supabase.functions.invoke("get-dollar-rate");
       if (error) throw error;
       if (!data || !Number.isFinite(data.rate) || data.rate <= 0 || !Number.isFinite(Date.parse(data.quotedAt))) {
         throw new Error("Cotação inválida");
