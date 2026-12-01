@@ -3,6 +3,7 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { recordAdminAccess } from "@/lib/adminAudit";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -75,6 +76,7 @@ export default function PrintLabelsPage() {
         .order("created_at", { ascending: false });
 
       if (error) throw error;
+      await recordAdminAccess('shipping_labels', 'view', { count: ordersData?.length ?? 0, orderIds: (ordersData ?? []).slice(0, 1000).map(o => o.id) });
       if (!ordersData || ordersData.length === 0) return [];
 
       const userIds = Array.from(new Set(ordersData.map((o: any) => o.user_id).filter(Boolean)));
@@ -210,6 +212,7 @@ export default function PrintLabelsPage() {
   const performExport = async (selectedOrders: Order[], removeAfterExport: boolean) => {
     setIsExporting(true);
     try {
+      await recordAdminAccess('shipping_labels', 'export', { count: selectedOrders.length, orderIds: selectedOrders.slice(0, 1000).map(o => o.id), format: 'xlsx' });
       const exportData = selectedOrders.map(buildRowValues);
       const worksheet = XLSX.utils.json_to_sheet(exportData, { header: TEMPLATE_HEADERS });
       const workbook = XLSX.utils.book_new();

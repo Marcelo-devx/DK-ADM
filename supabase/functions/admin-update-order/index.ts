@@ -49,7 +49,7 @@ serve(async (req) => {
     // Verificar se tem role permitido (adm ou gerente_geral)
     const { data: profile, error: profileError } = await supabaseAdmin
       .from('profiles')
-      .select('role')
+      .select('role, is_blocked')
       .eq('id', user.id)
       .single()
 
@@ -59,7 +59,7 @@ serve(async (req) => {
 
     console.log(`[admin-update-order] Usuário ${user.id} com role: ${profile?.role}`)
 
-    if (!profile || !ALLOWED_ROLES.includes(profile.role)) {
+    if (!profile || profile.is_blocked || !ALLOWED_ROLES.includes(profile.role)) {
       console.warn(`[admin-update-order] Acesso negado para role: ${profile?.role}`)
       return new Response(
         JSON.stringify({ error: 'Forbidden - Acesso negado. Apenas Admin e Gerente Geral podem editar pedidos.' }),
@@ -69,13 +69,19 @@ serve(async (req) => {
 
     // Parse request body
     const { orderId, updates, reason } = await req.json()
-
-    if (!orderId || !updates || typeof updates !== 'object') {
+    const allowedFields = ['status', 'delivery_status', 'payment_method', 'total_price', 'shipping_cost',
+      'coupon_discount', 'donation_amount', 'shipping_address', 'delivery_info', 'recipient_note']
+    if (!Number.isSafeInteger(Number(orderId)) || Number(orderId) <= 0 || !updates ||
+      typeof updates !== 'object' || Array.isArray(updates) ||
+      Object.keys(updates).some(field => !allowedFields.includes(field))) {
       return new Response(
-        JSON.stringify({ error: 'orderId e updates são obrigatórios' }),
+        JSON.stringify({ error: 'Pedido ou campos de atualização inválidos' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
+    const supabaseUser = createClient(supabaseUrl, Deno.env.get('SUPABASE_ANON_KEY')!, {
+      global: { headers: { Authorization: authHeader } }, auth: { persistSession: false },
+    })
 
     // Buscar pedido atual para comparação (sem restrição de status)
     const { data: currentOrder, error: fetchError } = await supabaseAdmin
@@ -135,11 +141,14 @@ serve(async (req) => {
       }
     }
 
-    // Atualizar pedido (admin pode editar qualquer pedido independente do status)
-    const { error: updateError } = await supabaseAdmin
+    // Mantém o JWT verificado na escrita e na auditoria do banco.
+    const { data: updatedOrder, error: updateError } = await supabaseUser
       .from('orders')
       .update(updates)
       .eq('id', orderId)
+      .eq('status', currentOrder.status)
+      .select('id')
+      .maybeSingle()
 
     if (updateError) {
       console.error('[admin-update-order] Erro ao atualizar pedido:', updateError)
@@ -147,6 +156,11 @@ serve(async (req) => {
         JSON.stringify({ error: updateError.message }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
+    }
+    if (!updatedOrder) {
+      return new Response(JSON.stringify({ error: 'O pedido mudou ou a permissão foi revogada. Atualize a lista.' }), {
+        status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
     }
 
     // Inserir histórico usando service role (bypassa RLS)

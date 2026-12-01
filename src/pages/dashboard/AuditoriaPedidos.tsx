@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { recordAdminAccess } from "@/lib/adminAudit";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -81,6 +82,8 @@ interface AuditLog {
 const operationBadge = (op: string) => {
   if (op === "DELETE")
     return <Badge className="bg-red-100 text-red-700 border-red-200 font-mono">🗑 DELETE</Badge>;
+  if (op === "INSERT")
+    return <Badge className="bg-green-100 text-green-700 border-green-200 font-mono">＋ INSERT</Badge>;
   return <Badge className="bg-blue-100 text-blue-700 border-blue-200 font-mono">✏️ UPDATE</Badge>;
 };
 
@@ -162,6 +165,7 @@ export default function AuditoriaPedidos() {
 
       const { data, error } = await query;
       if (error) throw error;
+      await recordAdminAccess('order_audit', 'view', { count: data?.length ?? 0, orderId: orderIdFilter.trim() || null });
       return (data ?? []) as AuditLog[];
     },
   });

@@ -1,6 +1,7 @@
 import { useState, useMemo, useCallback, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { recordAdminAccess } from "@/lib/adminAudit";
 import { format, startOfMonth } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { Input } from "@/components/ui/input";
@@ -458,12 +459,17 @@ const AuditoriaCartao = () => {
     downloadCSV([header, ...rows].join("\n"), `auditoria_cartao_conferidos.csv`);
   };
 
-  const downloadCSV = (content: string, filename: string) => {
-    const blob = new Blob(["\uFEFF" + content], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = filename; a.click();
-    URL.revokeObjectURL(url);
+  const downloadCSV = async (content: string, filename: string) => {
+    try {
+      await recordAdminAccess('card_audit', 'export', { filename, count: Math.max(0, content.split('\n').length - 1), format: 'csv' });
+      const blob = new Blob(["\uFEFF" + content], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = filename; a.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast({ title: 'Exportação não autorizada', description: error instanceof Error ? error.message : 'Não foi possível registrar a exportação.', variant: 'destructive' });
+    }
   };
 
   // ── Render ────────────────────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0'
+import { paymentMatchesOrder } from '../_shared/payment-validation.ts'
 
 const FN = 'process-mercadopago-payment'
 
@@ -55,10 +56,24 @@ serve(async (req) => {
 
     console.log(`[${FN}] Processando pagamento`, { payment_id, order_id, userId: user.id })
 
-    if (!payment_id || !order_id) {
-      return new Response(JSON.stringify({ error: 'payment_id e order_id são obrigatórios' }), {
+    if (!/^\d+$/.test(String(payment_id)) || !Number.isSafeInteger(Number(order_id)) || Number(order_id) <= 0) {
+      return new Response(JSON.stringify({ error: 'payment_id e order_id inválidos' }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+    const { data: profile, error: profileError } = await supabaseAdmin.from('profiles')
+      .select('is_blocked').eq('id', user.id).single()
+    if (profileError || !profile || profile.is_blocked) {
+      return new Response(JSON.stringify({ error: 'Conta sem acesso' }), {
+        status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+    const { data: order, error: orderError } = await supabaseAdmin.from('orders')
+      .select('id, total_price, status').eq('id', order_id).eq('user_id', user.id).single()
+    if (orderError || !order) {
+      return new Response(JSON.stringify({ error: 'Pedido não encontrado' }), {
+        status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }
 
@@ -102,13 +117,19 @@ serve(async (req) => {
     const paymentStatus = paymentData?.status
     const paymentTypeId = paymentData?.payment_type_id
 
-    if (paymentStatus === 'approved') {
+    if (paymentStatus === 'approved' && order.status !== 'Pago' && !paymentMatchesOrder(paymentData, order, mode)) {
+      console.warn(`[${FN}] Pagamento não corresponde ao pedido`, { payment_id, order_id })
+      return new Response(JSON.stringify({ error: 'Pagamento não corresponde ao pedido, valor ou ambiente esperado' }), {
+        status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+    if (paymentMatchesOrder(paymentData, order, mode)) {
       let methodLabel = 'Mercado Pago'
       if (paymentTypeId === 'credit_card') methodLabel = 'Cartão de Crédito'
       else if (paymentTypeId === 'debit_card') methodLabel = 'Cartão de Débito'
       else if (paymentTypeId === 'bank_transfer') methodLabel = 'Pix (MP)'
 
-      const { error: updateError } = await supabaseAdmin
+      const { data: updated, error: updateError } = await supabaseAdmin
         .from('orders')
         .update({
           status: 'Pago',
@@ -117,12 +138,21 @@ serve(async (req) => {
         })
         .eq('id', order_id)
         .eq('user_id', user.id)
+        .eq('status', order.status)
+        .eq('total_price', order.total_price)
+        .select('id')
+        .maybeSingle()
 
       if (updateError) {
         console.error(`[${FN}] Erro ao atualizar pedido`, updateError)
         return new Response(JSON.stringify({ error: 'Erro ao atualizar pedido' }), {
           status: 500,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+      if (!updated) {
+        return new Response(JSON.stringify({ error: 'Pedido alterado durante a verificação. Atualize a página.' }), {
+          status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         })
       }
 

@@ -49,11 +49,11 @@ serve(async (req) => {
 
   const { data: profile, error: profileError } = await supabaseUser
     .from("profiles")
-    .select("role")
+    .select("role, is_blocked")
     .eq("id", user.id)
     .single();
 
-  if (profileError || !profile) {
+  if (profileError || !profile || profile.is_blocked) {
     console.log("[admin-list-users] Profile error:", profileError);
     return new Response(JSON.stringify({ error: "Forbidden" }), {
       status: 403,
@@ -195,6 +195,15 @@ serve(async (req) => {
   }
 
   console.log(`[admin-list-users] term="${term}" page=${page} returning ${users.length} users, total: ${countResult.count}`);
+  const { error: auditError } = await supabaseUser.rpc('log_admin_access', {
+    p_resource: 'clients', p_action: 'view', p_details: { page, count: users.length, ids: users.slice(0, 100).map(u => u.id) },
+  });
+  if (auditError) {
+    console.error('[admin-list-users] Falha na auditoria de acesso', { userId: user.id, error: auditError.message });
+    return new Response(JSON.stringify({ error: 'Não foi possível autorizar e registrar a consulta' }), {
+      status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
+  }
 
   return new Response(
     JSON.stringify({

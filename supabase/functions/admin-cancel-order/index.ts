@@ -1,4 +1,3 @@
-// redeploy-2026-v2
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 
@@ -8,127 +7,56 @@ const corsHeaders = {
 };
 
 serve(async (req) => {
-  // Handle CORS preflight (cold start warm-up also hits this)
-  if (req.method === "OPTIONS") {
-    return new Response(null, { headers: corsHeaders });
-  }
+  const respond = (status: number, body: unknown) => new Response(JSON.stringify(body), {
+    status, headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+  if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  if (req.method !== "POST") return respond(405, { error: "Método não permitido" });
 
   try {
-    const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
-    const supabaseServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-    const serviceClient = createClient(supabaseUrl, supabaseServiceKey);
-
-    // Auth: verifica token se presente, mas não bloqueia (service role faz a operação)
-    let userId: string | null = null;
     const authHeader = req.headers.get("Authorization");
-    if (authHeader?.startsWith("Bearer ")) {
-      const token = authHeader.replace("Bearer ", "");
-      try {
-        const { data: { user } } = await serviceClient.auth.getUser(token);
-        userId = user?.id ?? null;
-
-        // Verifica role do usuário
-        if (userId) {
-          const { data: profile } = await serviceClient
-            .from("profiles")
-            .select("role")
-            .eq("id", userId)
-            .single();
-
-          const allowedRoles = ["adm", "gerente_geral", "gerente"];
-          if (profile && !allowedRoles.includes(profile.role)) {
-            console.log("[admin-cancel-order] Unauthorized role:", profile.role);
-            return new Response(JSON.stringify({ error: "Sem permissão para cancelar pedidos" }), {
-              status: 403,
-              headers: { ...corsHeaders, "Content-Type": "application/json" },
-            });
-          }
-        }
-      } catch (authErr) {
-        console.warn("[admin-cancel-order] Auth check failed (non-blocking):", authErr);
-      }
+    if (!authHeader?.startsWith("Bearer ")) return respond(401, { error: "Autenticação obrigatória" });
+    const userClient = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+      global: { headers: { Authorization: authHeader } }, auth: { persistSession: false },
+    });
+    const { data: { user }, error: authError } = await userClient.auth.getUser();
+    if (authError || !user) return respond(401, { error: "Token inválido" });
+    const { data: profile, error: profileError } = await userClient.from("profiles")
+      .select("role, is_blocked").eq("id", user.id).single();
+    if (profileError || !profile || profile.is_blocked || !["adm", "gerente_geral", "gerente"].includes(profile.role)) {
+      console.warn("[admin-cancel-order] Acesso negado", { userId: user.id });
+      return respond(403, { error: "Sem permissão para cancelar pedidos" });
     }
-
-    const body = await req.json();
-    const { orderId, reason, returnStock } = body;
-
-    if (!orderId) {
-      return new Response(JSON.stringify({ error: "orderId é obrigatório" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+    const { orderId, reason } = await req.json();
+    if (!Number.isSafeInteger(Number(orderId)) || Number(orderId) <= 0 || (reason != null && typeof reason !== "string")) {
+      return respond(400, { error: "Pedido ou motivo inválido" });
     }
+    const { data: order, error: orderError } = await userClient.from("orders")
+      .select("id, status").eq("id", orderId).single();
+    if (orderError || !order) return respond(404, { error: "Pedido não encontrado" });
+    if (order.status === "Cancelado") return respond(400, { error: "Pedido já está cancelado" });
 
-    console.log("[admin-cancel-order] Cancelando pedido:", { orderId, reason, returnStock, userId });
-
-    // Busca status atual
-    const { data: order, error: orderError } = await serviceClient
-      .from("orders")
-      .select("id, status, user_id")
-      .eq("id", orderId)
-      .single();
-
-    if (orderError || !order) {
-      console.error("[admin-cancel-order] Order not found:", orderError);
-      return new Response(JSON.stringify({ error: "Pedido não encontrado" }), {
-        status: 404,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    if (order.status === "Cancelado") {
-      return new Response(JSON.stringify({ error: "Pedido já está cancelado" }), {
-        status: 400,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const oldStatus = order.status;
-
-    // Atualiza status
-    const { error: updateError } = await serviceClient
-      .from("orders")
-      .update({ status: "Cancelado" })
-      .eq("id", orderId);
-
+    // Usa o JWT verificado na escrita para que a auditoria identifique o autor real.
+    const { data: updated, error: updateError } = await userClient.from("orders")
+      .update({ status: "Cancelado" }).eq("id", orderId).eq("status", order.status).select("id").maybeSingle();
     if (updateError) {
-      console.error("[admin-cancel-order] Update error:", updateError);
-      return new Response(JSON.stringify({ error: updateError.message }), {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      console.error("[admin-cancel-order] Falha ao cancelar", { orderId, error: updateError.message });
+      return respond(400, { error: "Não foi possível cancelar o pedido" });
     }
+    if (!updated) return respond(409, { error: "O pedido mudou. Atualize a lista antes de cancelar." });
 
-    // Registra histórico (best-effort)
-    const { error: historyError } = await serviceClient
-      .from("order_history")
-      .insert({
-        order_id: orderId,
-        field_name: "status",
-        old_value: oldStatus,
-        new_value: "Cancelado",
-        changed_by: userId,
-        change_type: "cancel",
-        reason: reason || "Cancelado pelo admin",
-      });
-
-    if (historyError) {
-      console.error("[admin-cancel-order] History insert error (non-blocking):", historyError);
-    }
-
-    // NOTA: disparo de email order_cancelled é feito automaticamente pelo trigger trg_order_email no banco
-
-    console.log("[admin-cancel-order] Pedido cancelado com sucesso:", orderId);
-
-    return new Response(JSON.stringify({ success: true, orderId }), {
-      status: 200,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    const serviceClient = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+      auth: { persistSession: false },
     });
-  } catch (err) {
-    console.error("[admin-cancel-order] Unexpected error:", err);
-    return new Response(JSON.stringify({ error: "Erro interno do servidor" }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    const { error: historyError } = await serviceClient.from("order_history").insert({
+      order_id: orderId, field_name: "status", old_value: order.status, new_value: "Cancelado",
+      changed_by: user.id, change_type: "cancel", reason: reason || "Cancelado pelo administrador",
     });
+    if (historyError) console.error("[admin-cancel-order] Falha no histórico complementar", { orderId, error: historyError.message });
+    console.info("[admin-cancel-order] Pedido cancelado", { orderId, userId: user.id });
+    return respond(200, { success: true, orderId });
+  } catch (error) {
+    console.error("[admin-cancel-order] Erro", { message: error instanceof Error ? error.message : String(error) });
+    return respond(500, { error: "Erro interno do servidor" });
   }
 });

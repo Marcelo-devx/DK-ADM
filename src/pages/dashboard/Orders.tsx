@@ -3,6 +3,7 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "../../integrations/supabase/client";
+import { recordAdminAccess } from "@/lib/adminAudit";
 import {
   Table,
   TableBody,
@@ -179,6 +180,7 @@ const fetchLatestOrders = async (filters: Filters, hasFilters = false): Promise<
   const { data: orders, error: ordersError } = await finalQuery;
 
   if (ordersError) throw new Error(ordersError.message);
+  await recordAdminAccess('orders', 'view', { count: orders?.length ?? 0, orderIds: (orders ?? []).slice(0, 1000).map(o => o.id) });
   if (!orders || orders.length === 0) return [];
 
   // 3. Busca profiles dos pedidos retornados
@@ -605,6 +607,7 @@ const OrdersPage = () => {
     setIsExporting(true);
     try {
       const ordersToExport = orders.filter(o => selectedIds.has(o.id));
+      await recordAdminAccess('orders', 'export', { count: ordersToExport.length, orderIds: ordersToExport.slice(0, 1000).map(o => o.id), format: 'xlsx' });
 
       // Busca order_items dos pedidos selecionados
       const selectedOrderIds = ordersToExport.map(o => o.id);
@@ -765,6 +768,7 @@ const OrdersPage = () => {
 
       if (dayError) throw new Error(dayError.message);
       if (!dayOrders || dayOrders.length === 0) { showError("Nenhum pedido encontrado nesta data."); return; }
+      await recordAdminAccess('orders', 'export', { count: dayOrders.length, orderIds: dayOrders.slice(0, 1000).map(o => o.id), startDate: exportByDayDate, endDate: exportByDayEndDate, format: 'xlsx' });
 
       // Fetch profiles
       const userIds = [...new Set(dayOrders.map((o: any) => o.user_id).filter(Boolean))];

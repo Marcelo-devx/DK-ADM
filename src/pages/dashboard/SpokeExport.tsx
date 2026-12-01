@@ -3,6 +3,7 @@
 import { useState, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { recordAdminAccess } from "@/lib/adminAudit";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
@@ -59,6 +60,7 @@ const fetchOrdersToExport = async (): Promise<Order[]> => {
     .order("created_at", { ascending: false });
 
   if (ordersError) throw new Error(ordersError.message);
+  await recordAdminAccess('spoke_export', 'view', { count: orders?.length ?? 0, orderIds: (orders ?? []).slice(0, 1000).map(o => o.id) });
   if (!orders) return [];
 
   const userIds = [...new Set(orders.map((o) => o.user_id).filter((id) => id !== null))];
@@ -149,6 +151,7 @@ const SpokeExportPage = () => {
     setIsExporting(true);
     try {
       const selectedOrders = orders?.filter((o) => selectedIds.has(o.id)) || [];
+      await recordAdminAccess('spoke_export', 'export', { count: selectedOrders.length, orderIds: selectedOrders.slice(0, 1000).map(o => o.id), testMode });
       const exportData = selectedOrders.map((order) => {
         const address = order.shipping_address || {};
         const profile = order.profiles;

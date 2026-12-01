@@ -2,6 +2,8 @@
 // redeploy-2026-v2
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.0'
+import { paymentMatchesOrder } from '../_shared/payment-validation.ts'
+import { verifyMPSignature } from '../_shared/mp-signature.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -81,45 +83,17 @@ serve(async (req) => {
       });
     }
 
-    // 🔒 SECURITY: OPTIONAL HMAC SIGNATURE VERIFICATION
-    const signature = req.headers.get('x-signature');
+    if (!/^\d+$/.test(String(paymentId))) {
+      return new Response(JSON.stringify({ error: 'Invalid payment ID' }), {
+        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
     const webhookSecret = Deno.env.get('MP_WEBHOOK_SECRET');
-
-    if (webhookSecret) {
-      console.log('[mp-webhook] MP_WEBHOOK_SECRET configurado. Verificando assinatura HMAC.');
-      
-      if (!signature) {
-        console.error('[mp-webhook] Assinatura ausente, mas secret está configurado.');
-        return new Response(JSON.stringify({ error: 'Missing signature' }), { 
-          status: 401, 
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-        });
-      }
-
-      const key = await crypto.subtle.importKey(
-        'raw',
-        new TextEncoder().encode(webhookSecret),
-        { name: 'HMAC', hash: 'SHA-256' },
-        false,
-        ['verify']
-      );
-
-      const signatureBytes = hexToBytes(signature);
-      const bodyBytes = new TextEncoder().encode(rawBody);
-
-      const isValid = await crypto.subtle.verify('HMAC', key, signatureBytes, bodyBytes);
-
-      if (!isValid) {
-        console.error('[mp-webhook] Assinatura inválida!');
-        return new Response(JSON.stringify({ error: 'Invalid signature' }), { 
-          status: 401, 
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' } 
-        });
-      }
-
-      console.log('[mp-webhook] Assinatura verificada com sucesso!');
-    } else {
-      console.warn('[mp-webhook] MP_WEBHOOK_SECRET não configurado. Operando em modo compatibilidade.');
+    if (webhookSecret && !await verifyMPSignature(req, webhookSecret)) {
+      console.warn('[mp-webhook] Assinatura inválida');
+      return new Response(JSON.stringify({ error: 'Invalid signature' }), {
+        status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
     }
 
     // 1. Inicializa Admin
@@ -164,26 +138,7 @@ serve(async (req) => {
       console.error('[mp-webhook] Failed parsing MP response JSON', { error: String(e) });
     }
 
-    // Se falhou com o token atual (ex: modo errado), tenta com o token alternativo
-    if (!mpResponse.ok) {
-      const fallbackToken = mode === 'production'
-        ? settings['mercadopago_test_access_token']
-        : settings['mercadopago_access_token'];
-
-      if (fallbackToken) {
-        console.warn('[mp-webhook] Token principal falhou, tentando token alternativo', { httpStatus: mpResponse.status });
-        mpResponse = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
-            headers: { 'Authorization': `Bearer ${fallbackToken}` }
-        });
-        try {
-          paymentData = await mpResponse.json();
-        } catch (e) {
-          console.error('[mp-webhook] Failed parsing fallback MP response JSON', { error: String(e) });
-        }
-      }
-    }
-
-    console.log('[mp-webhook] MP payment response', { 
+    console.log('[mp-webhook] MP payment response', {
       httpStatus: mpResponse.status,
       paymentStatus: paymentData?.status,
       externalReference: paymentData?.external_reference,
@@ -204,33 +159,21 @@ serve(async (req) => {
 
     const status = paymentData?.status; 
     
-    // Tenta extrair external reference a partir de várias fontes possíveis
-    const externalReferenceCandidates = [
-      paymentData?.external_reference,
-      paymentData?.metadata?.external_reference,
-      paymentData?.metadata?.order_id,
-      paymentData?.additional_info?.items?.[0]?.id,
-      paymentData?.order?.external_reference,
-      paymentData?.order?.id,
-      bodyData?.external_reference,
-      bodyData?.data?.external_reference,
-      bodyData?.data?.metadata?.external_reference
-    ];
+    // O vínculo do pedido vem exclusivamente da consulta autenticada ao provedor.
+    const externalReferenceCandidates = [paymentData?.external_reference];
+    const externalReference = paymentData?.external_reference;
+    const paymentTypeId = paymentData?.payment_type_id;
 
-    const externalReference = externalReferenceCandidates.find(Boolean);
-    const paymentTypeId = paymentData?.payment_type_id; 
-
-    console.log('[mp-webhook] Resolved external_reference', { 
-      externalReference, 
-      status,
-      paymentTypeId,
-      allCandidates: externalReferenceCandidates.filter(Boolean)
-    });
-
-    if ((status === 'approved' || status === 'authorized') && externalReference) {
-        const orderId = String(externalReference).replace(/\D/g, ""); 
-
-        console.log('[mp-webhook] Extracted orderId', { orderId, externalReference });
+    if (status === 'approved' && /^\d+$/.test(String(externalReference ?? ''))) {
+        const orderId = String(externalReference);
+        const { data: order, error: orderError } = await supabaseAdmin.from('orders')
+          .select('id, total_price, status').eq('id', orderId).single();
+        if (orderError || !order || !paymentMatchesOrder(paymentData, order, mode)) {
+          console.warn('[mp-webhook] Confirmação ignorada: pedido, valor, estado ou ambiente incompatível', { paymentId, orderId });
+          return new Response(JSON.stringify({ success: true, ignored: true }), {
+            status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
 
         if (orderId) {
             let methodLabel = 'Mercado Pago';
@@ -253,8 +196,10 @@ serve(async (req) => {
                     delivery_status: deliveryStatusUpdate
                 })
                 .eq('id', orderId)
+                .eq('status', order.status)
+                .eq('total_price', order.total_price)
                 .select()
-                .single();
+                .maybeSingle();
 
             if (updateError) {
                 console.error('[mp-webhook] Erro ao atualizar pedido no Supabase', { orderId, updateError });
@@ -320,12 +265,3 @@ serve(async (req) => {
     });
   }
 })
-
-// Helper para converter string hex em bytes
-function hexToBytes(hex: string): Uint8Array {
-  const bytes = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < bytes.length; i++) {
-    bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
-  }
-  return bytes;
-}
