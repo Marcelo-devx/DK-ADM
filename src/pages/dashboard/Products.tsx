@@ -305,7 +305,6 @@ const ProductsPage = () => {
         const headers = [
           "SKU Produto",
           "Nome Produto",
-          "Descrição",
           "SKU Variação",
           "Variant ID",
           "Sabor",
@@ -326,7 +325,8 @@ const ProductsPage = () => {
           "Sub-categorias (Todas)",
           "Marca",
           "Imagem",
-          "Publicado (Sim/Não)"
+          "Publicado (Sim/Não)",
+          "Descrição"
         ];
 
         const rows: any[] = [];
@@ -342,7 +342,6 @@ const ProductsPage = () => {
           rows.push([
             sanitizeCell(p.sku || ''),
             sanitizeCell(p.name || ''),
-            sanitizeCell(p.description),
             '',
             '',
             '',
@@ -363,7 +362,8 @@ const ProductsPage = () => {
             sanitizeCell(subCatNames),
             sanitizeCell(p.brand || ''),
             sanitizeCell(p.image_url || ''),
-            p.is_visible ? 'Sim' : 'Não'
+            p.is_visible ? 'Sim' : 'Não',
+            sanitizeCell(p.description)
           ]);
 
           variants.forEach((v: any) => {
@@ -373,7 +373,6 @@ const ProductsPage = () => {
             rows.push([
               sanitizeCell(p.sku || ''),
               sanitizeCell(p.name || ''),
-              '',
               sanitizeCell(v.sku || ''),
               v.id ?? '',
               sanitizeCell(flavorName),
@@ -394,7 +393,8 @@ const ProductsPage = () => {
               sanitizeCell(subCatNames),
               sanitizeCell(p.brand || ''),
               sanitizeCell(p.image_url || ''),
-              p.is_visible ? 'Sim' : 'Não'
+              p.is_visible ? 'Sim' : 'Não',
+              ''
             ]);
           });
         });
