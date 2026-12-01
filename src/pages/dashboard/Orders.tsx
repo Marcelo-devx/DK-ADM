@@ -98,10 +98,14 @@ interface Filters {
   paymentMethodFilter: string[];
 }
 
-const ORDERS_LIMIT = 300;
+const ORDERS_LIMIT = 10;
 
-// Busca server-side: últimos 300 pedidos sem filtros, ou todos os pedidos quando há filtros
-const fetchLatestOrders = async (filters: Filters, hasFilters = false): Promise<Order[]> => {
+interface OrdersPageResult {
+  orders: Order[];
+  total: number;
+}
+
+const fetchLatestOrders = async (filters: Filters, page: number): Promise<OrdersPageResult> => {
   // 1. Resolve user_ids se filtrar por nome, email ou CPF
   let filteredUserIds: string[] | null = null;
 
@@ -131,14 +135,16 @@ const fetchLatestOrders = async (filters: Filters, hasFilters = false): Promise<
       profileQuery = profileQuery.ilike("cpf_cnpj", `%${cleanSearch}%`);
     }
 
-    const { data: matchedProfiles } = await profileQuery;
-    if (!matchedProfiles || matchedProfiles.length === 0) return [];
+    const { data: matchedProfiles, error: profileFilterError } = await profileQuery;
+    if (profileFilterError) throw new Error(profileFilterError.message);
+    if (!matchedProfiles || matchedProfiles.length === 0) return { orders: [], total: 0 };
     filteredUserIds = matchedProfiles.map((p: any) => p.id);
   }
 
   // 2. Monta a query — sem order_items para evitar timeout
   let q = supabase.from("orders").select(
-    "id, created_at, total_price, shipping_cost, coupon_discount, donation_amount, status, delivery_status, user_id, delivery_info, recipient_note, payment_method, shipping_address"
+    "id, created_at, total_price, shipping_cost, coupon_discount, donation_amount, status, delivery_status, user_id, delivery_info, recipient_note, payment_method, shipping_address",
+    { count: "exact" }
   );
 
   if (filters.orderId) {
@@ -173,15 +179,15 @@ const fetchLatestOrders = async (filters: Filters, hasFilters = false): Promise<
     q = q.in("user_id", filteredUserIds);
   }
 
-  let finalQuery = q.order("created_at", { ascending: false });
-  if (!hasFilters) {
-    finalQuery = finalQuery.limit(ORDERS_LIMIT);
-  }
-  const { data: orders, error: ordersError } = await finalQuery;
+  const offset = (page - 1) * ORDERS_LIMIT;
+  const { data: orders, error: ordersError, count } = await q
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(offset, offset + ORDERS_LIMIT - 1);
 
   if (ordersError) throw new Error(ordersError.message);
   await recordAdminAccess('orders', 'view', { count: orders?.length ?? 0, orderIds: (orders ?? []).slice(0, 1000).map(o => o.id) });
-  if (!orders || orders.length === 0) return [];
+  if (!orders || orders.length === 0) return { orders: [], total: count ?? 0 };
 
   // 3. Busca profiles dos pedidos retornados
   const userIds = [...new Set(orders.map((o: any) => o.user_id).filter(Boolean))];
@@ -199,11 +205,14 @@ const fetchLatestOrders = async (filters: Filters, hasFilters = false): Promise<
     }
   }
 
-  return orders.map((order: any) => ({
-    ...order,
-    order_items: [],
-    profiles: profilesMap.get(order.user_id) || null,
-  }));
+  return {
+    orders: orders.map((order: any) => ({
+      ...order,
+      order_items: [],
+      profiles: profilesMap.get(order.user_id) || null,
+    })),
+    total: count ?? 0,
+  };
 };
 
 // Função para verificar se o pedido caiu na próxima rota
@@ -302,6 +311,7 @@ const OrdersPage = () => {
     paymentMethodFilter: [],
   });
 
+  const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [isProcessingBulk, setIsProcessingBulk] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -325,6 +335,8 @@ const OrdersPage = () => {
   // Debounce: aplica filtros após 400ms de inatividade
   useEffect(() => {
     const t = setTimeout(() => {
+      setPage(1);
+      setSelectedIds(new Set());
       setDebouncedFilters({
           readyToShipOnly,
           startDate,
@@ -341,20 +353,28 @@ const OrdersPage = () => {
     return () => clearTimeout(t);
   }, [readyToShipOnly, startDate, endDate, searchOrderId, searchCPF, searchClientName, searchEmail, statusFilter, deliveryStatusFilter, paymentMethodFilter]);
 
-  const queryKey = ["ordersAdmin", debouncedFilters];
+  const queryKey = ["ordersAdmin", "paginated", debouncedFilters, page];
 
-  const debouncedHasFilters = !!(
-    debouncedFilters.orderId || debouncedFilters.cpf || debouncedFilters.clientName ||
-    debouncedFilters.email || debouncedFilters.startDate || debouncedFilters.endDate ||
-    debouncedFilters.statusFilter.length > 0 || debouncedFilters.deliveryStatusFilter.length > 0 ||
-    debouncedFilters.paymentMethodFilter.length > 0 || debouncedFilters.readyToShipOnly
-  );
-
-  const { data: orders = [], isLoading, refetch, isRefetching, error } = useQuery<Order[], Error>({
+  const { data: ordersPage, isLoading, refetch, isRefetching, isFetching, error } = useQuery<OrdersPageResult, Error>({
     queryKey,
-    queryFn: () => fetchLatestOrders(debouncedFilters, debouncedHasFilters),
+    queryFn: () => fetchLatestOrders(debouncedFilters, page),
     refetchInterval: 60000,
-  } as any);
+  });
+  const orders = ordersPage?.orders ?? [];
+  const totalOrders = ordersPage?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(totalOrders / ORDERS_LIMIT));
+
+  useEffect(() => {
+    if (ordersPage && page > totalPages) {
+      setPage(totalPages);
+      setSelectedIds(new Set());
+    }
+  }, [ordersPage, page, totalPages]);
+
+  const changePage = (nextPage: number) => {
+    setSelectedIds(new Set());
+    setPage(nextPage);
+  };
 
   // Busca quais pedidos exibidos tiveram itens editados
   const orderIds = orders.map(o => o.id);
@@ -951,9 +971,16 @@ const OrdersPage = () => {
         </div>
         <Card className="px-4 py-3 bg-white shadow-sm border flex items-center gap-2">
           <span className="text-sm text-muted-foreground font-medium">Pedidos</span>
-          <span className="text-2xl font-bold text-slate-900">{orders.length}</span>
+          <span className="text-2xl font-bold text-slate-900">{totalOrders}</span>
         </Card>
       </div>
+
+      {error && (
+        <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <span>Não foi possível carregar os pedidos. Tente novamente.</span>
+          <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>Tentar novamente</Button>
+        </div>
+      )}
 
       {/* ── MOBILE: compact action bar + filter sheet ── */}
       <div className="md:hidden flex items-center gap-2 mb-3">
@@ -1482,16 +1509,6 @@ const OrdersPage = () => {
           />
         ))}
 
-        {/* Showing count info */}
-        {orders.length > 0 && (
-          <div className="px-1 py-2 text-center">
-            <span className="text-xs text-muted-foreground">
-              {!debouncedHasFilters && orders.length === ORDERS_LIMIT
-                ? `Mostrando os ${ORDERS_LIMIT} pedidos mais recentes`
-                : `${orders.length} pedido(s) encontrado(s)`}
-            </span>
-          </div>
-        )}
       </div>
 
       {/* ── DESKTOP: Table (hidden on small screens) ── */}
@@ -1812,17 +1829,24 @@ const OrdersPage = () => {
           </Table>
         </div>
 
-        {/* Count info */}
-        {orders.length > 0 && (
-          <div className="flex items-center justify-center px-4 py-3 border-t bg-gray-50">
-            <span className="text-sm text-muted-foreground">
-              {!debouncedHasFilters && orders.length === ORDERS_LIMIT
-                ? `Mostrando os ${ORDERS_LIMIT} pedidos mais recentes`
-                : `${orders.length} pedido(s) encontrado(s)`}
-            </span>
-          </div>
-        )}
       </div>
+
+      {!error && totalOrders > 0 && (
+        <nav aria-label="Paginação de pedidos" className="mt-4 flex flex-col items-center justify-between gap-3 rounded-lg border bg-white px-4 py-3 sm:flex-row">
+          <span className="text-sm text-muted-foreground">
+            Mostrando {(page - 1) * ORDERS_LIMIT + 1}–{(page - 1) * ORDERS_LIMIT + orders.length} de {totalOrders} pedidos
+          </span>
+          <div className="flex items-center gap-3">
+            <Button variant="outline" size="sm" onClick={() => changePage(page - 1)} disabled={page === 1 || isFetching}>
+              <ChevronLeft className="mr-1 h-4 w-4" /> Anterior
+            </Button>
+            <span className="text-sm" aria-live="polite">Página {page} de {totalPages}</span>
+            <Button variant="outline" size="sm" onClick={() => changePage(page + 1)} disabled={page >= totalPages || isFetching}>
+              Próxima <ChevronRight className="ml-1 h-4 w-4" />
+            </Button>
+          </div>
+        </nav>
+      )}
 
       {/* Bulk Action Bar */}
       {selectedIds.size > 0 && (
