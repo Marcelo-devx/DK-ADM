@@ -119,17 +119,46 @@ export const SupplierOrderReceiveModal = ({
       return acc;
     }, 0) || 0;
 
-  const getDisplayName = (item: SupplierOrderItem) => {
-    if (item.variant_name?.trim()) return item.variant_name;
+  const renderProduct = (item: SupplierOrderItem) => {
+    const name = item.products?.name || "Produto Removido";
+    const savedName = item.variant_name?.trim();
+    let variations: string[] = [];
 
-    let name = item.products?.name || "Produto Removido";
-    if (item.product_variants) {
+    if (savedName && savedName !== name) {
+      const suffix = savedName.startsWith(`${name} - `)
+        ? savedName.slice(name.length + 3)
+        : savedName.startsWith(`${name} (`)
+          ? savedName.slice(name.length).trim()
+          : savedName;
+      const volume = suffix.match(/\((\d+(?:[.,]\d+)?ml)\)$/);
+      const details = volume ? suffix.slice(0, volume.index).trim() : suffix;
+      variations = details.split(" / ").map((part) => part.trim()).filter(Boolean);
+      if (volume) variations.push(volume[1]);
+    } else if (item.product_variants) {
       const v = item.product_variants;
       const flavor = Array.isArray(v.flavors) ? v.flavors[0]?.name : v.flavors?.name;
-      const parts = [v.color, v.size, v.ohms ? `${v.ohms}Ω` : null, flavor].filter(Boolean);
-      name += `${parts.length ? ` - ${parts.join(" / ")}` : ""}${v.volume_ml ? ` (${v.volume_ml}ml)` : ""}`;
+      variations = [v.color, v.size, v.ohms ? `${v.ohms}Ω` : null, flavor, v.volume_ml ? `${v.volume_ml}ml` : null]
+        .filter((part): part is string => Boolean(part));
     }
-    return name;
+
+    return (
+      <div className="space-y-1.5">
+        <p className="font-semibold leading-tight">{name}</p>
+        {variations.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {variations.map((variation, index) => (
+              <Badge
+                key={`${index}-${variation}`}
+                variant="outline"
+                className="max-w-full whitespace-normal break-words border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-800"
+              >
+                {variation}
+              </Badge>
+            ))}
+          </div>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -196,7 +225,6 @@ export const SupplierOrderReceiveModal = ({
                   const currentCost = item.product_variants?.cost_price || item.products?.cost_price || 0;
                   const isHigher = item.unit_cost > currentCost;
                   const qtyDiff = receivedQuantities[item.id] - item.quantity;
-                  const displayName = getDisplayName(item);
 
                   return (
                     <div
@@ -218,9 +246,9 @@ export const SupplierOrderReceiveModal = ({
                           onClick={(e) => e.stopPropagation()}
                         />
                         <div className="flex-1 min-w-0">
-                          <p className={cn("font-semibold text-sm leading-tight", isChecked ? "text-green-800" : "text-gray-900")}>
-                            {displayName}
-                          </p>
+                          <div className={cn("text-sm", isChecked ? "text-green-800" : "text-gray-900")}>
+                            {renderProduct(item)}
+                          </div>
                           <div className="flex items-center gap-2 mt-1 flex-wrap">
                             <span className="text-xs text-muted-foreground">
                               Pedido: <strong>{item.quantity}</strong>
@@ -284,7 +312,6 @@ export const SupplierOrderReceiveModal = ({
                         const isChecked = checkedItems[item.id];
                         const currentCost = item.product_variants?.cost_price || item.products?.cost_price || 0;
                         const isHigher = item.unit_cost > currentCost;
-                        const displayName = getDisplayName(item);
                         return (
                           <TableRow
                             key={item.id}
@@ -294,7 +321,7 @@ export const SupplierOrderReceiveModal = ({
                             <TableCell onClick={(e) => e.stopPropagation()}>
                               <Checkbox checked={isChecked} onCheckedChange={() => handleToggleCheck(item.id)} className="h-6 w-6" />
                             </TableCell>
-                            <TableCell className="font-semibold text-xs">{displayName}</TableCell>
+                            <TableCell className="text-xs">{renderProduct(item)}</TableCell>
                             <TableCell className="text-center text-muted-foreground font-medium">{item.quantity}</TableCell>
                             <TableCell className="text-center" onClick={(e) => e.stopPropagation()}>
                               <Input
