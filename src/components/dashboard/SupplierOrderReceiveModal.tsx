@@ -18,10 +18,18 @@ interface SupplierOrderItem {
   id: number;
   product_id: number;
   variant_id: string | null;
+  variant_name: string | null;
   quantity: number;
   unit_cost: number;
   products: { name: string; cost_price: number | null } | null;
-  product_variants: { cost_price: number | null; volume_ml: number | null; flavors: { name: string } | null } | null;
+  product_variants: {
+    cost_price: number | null;
+    volume_ml: number | null;
+    color: string | null;
+    size: string | null;
+    ohms: string | null;
+    flavors: { name: string } | { name: string }[] | null;
+  } | null;
 }
 
 interface SupplierOrder {
@@ -41,7 +49,7 @@ interface SupplierOrderReceiveModalProps {
 const fetchSupplierOrderItems = async (orderId: number): Promise<SupplierOrderItem[]> => {
   const { data, error } = await supabase
     .from("supplier_order_items")
-    .select(`id, product_id, variant_id, quantity, unit_cost, products (name, cost_price), product_variants (cost_price, volume_ml, flavors(name))`)
+    .select(`id, product_id, variant_id, variant_name, quantity, unit_cost, products (name, cost_price), product_variants (cost_price, volume_ml, color, size, ohms, flavors(name))`)
     .eq("supplier_order_id", orderId)
     .order("id", { ascending: true });
   if (error) throw error;
@@ -112,11 +120,14 @@ export const SupplierOrderReceiveModal = ({
     }, 0) || 0;
 
   const getDisplayName = (item: SupplierOrderItem) => {
+    if (item.variant_name?.trim()) return item.variant_name;
+
     let name = item.products?.name || "Produto Removido";
     if (item.product_variants) {
       const v = item.product_variants;
-      const flavor = v.flavors?.name;
-      name += `${flavor ? ` - ${flavor}` : ""}${v.volume_ml ? ` (${v.volume_ml}ml)` : ""}`;
+      const flavor = Array.isArray(v.flavors) ? v.flavors[0]?.name : v.flavors?.name;
+      const parts = [v.color, v.size, v.ohms ? `${v.ohms}Ω` : null, flavor].filter(Boolean);
+      name += `${parts.length ? ` - ${parts.join(" / ")}` : ""}${v.volume_ml ? ` (${v.volume_ml}ml)` : ""}`;
     }
     return name;
   };
