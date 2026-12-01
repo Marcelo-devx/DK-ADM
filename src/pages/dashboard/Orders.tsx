@@ -332,33 +332,22 @@ const OrdersPage = () => {
     client: any;
   } | null>(null);
 
-  // Debounce: aplica filtros após 400ms de inatividade
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setPage(1);
-      setSelectedIds(new Set());
-      setDebouncedFilters({
-          readyToShipOnly,
-          startDate,
-          endDate,
-          orderId: searchOrderId.trim(),
-          cpf: searchCPF.trim(),
-          clientName: searchClientName.trim(),
-          email: searchEmail.trim(),
-          statusFilter,
-          deliveryStatusFilter,
-          paymentMethodFilter,
-        });
-    }, 400);
-    return () => clearTimeout(t);
-  }, [readyToShipOnly, startDate, endDate, searchOrderId, searchCPF, searchClientName, searchEmail, statusFilter, deliveryStatusFilter, paymentMethodFilter]);
+  const [searchRevision, setSearchRevision] = useState(0);
 
-  const queryKey = ["ordersAdmin", "paginated", debouncedFilters, page];
+  const submitFilters = (filters: Filters) => {
+    setPage(1);
+    setSelectedIds(new Set());
+    setDebouncedFilters(filters);
+    setSearchRevision((revision) => revision + 1);
+  };
+
+  const queryKey = ["ordersAdmin", "manual", searchRevision, debouncedFilters, page];
 
   const { data: ordersPage, isLoading, refetch, isRefetching, isFetching, error } = useQuery<OrdersPageResult, Error>({
     queryKey,
     queryFn: () => fetchLatestOrders(debouncedFilters, page),
-    refetchInterval: 60000,
+    enabled: searchRevision > 0,
+    refetchOnWindowFocus: false,
   });
   const orders = ordersPage?.orders ?? [];
   const totalOrders = ordersPage?.total ?? 0;
@@ -474,6 +463,18 @@ const OrdersPage = () => {
     setDeliveryStatusFilter(mobileDeliveryStatusFilter);
     setPaymentMethodFilter(mobilePaymentMethodFilter);
     setReadyToShipOnly(mobileReadyToShipOnly);
+    submitFilters({
+      orderId: mobileSearchOrderId.trim(),
+      cpf: mobileSearchCPF.trim(),
+      clientName: mobileSearchClientName.trim(),
+      email: mobileSearchEmail.trim(),
+      startDate: mobileStartDate,
+      endDate: mobileEndDate,
+      statusFilter: mobileStatusFilter,
+      deliveryStatusFilter: mobileDeliveryStatusFilter,
+      paymentMethodFilter: mobilePaymentMethodFilter,
+      readyToShipOnly: mobileReadyToShipOnly,
+    });
     setMobileFiltersOpen(false);
   };
 
@@ -934,13 +935,25 @@ const OrdersPage = () => {
     setSearchCPF(desktopCPF);
     setSearchClientName(desktopClientName);
     setSearchEmail(desktopEmail);
+    submitFilters({
+      orderId: desktopOrderId.trim(),
+      cpf: desktopCPF.trim(),
+      clientName: desktopClientName.trim(),
+      email: desktopEmail.trim(),
+      startDate,
+      endDate,
+      statusFilter,
+      deliveryStatusFilter,
+      paymentMethodFilter,
+      readyToShipOnly,
+    });
   };
 
   const handleDesktopTextKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter") applyDesktopTextFilters();
   };
 
-  if (isLoading && orders.length === 0) {
+  if (searchRevision > 0 && isLoading && orders.length === 0) {
     return (
       <div className="relative pb-24">
         <div className="flex items-center justify-between mb-4">
@@ -965,7 +978,7 @@ const OrdersPage = () => {
           <h1 className="text-3xl font-bold flex items-center gap-2">
             <DollarSign className="h-7 w-7 text-green-600" /> Vendas
           </h1>
-          <Button variant="ghost" size="icon" onClick={() => refetch()} className={cn("h-8 w-8", isRefetching && "animate-spin")}>
+          <Button variant="ghost" size="icon" onClick={() => refetch()} disabled={searchRevision === 0 || isFetching} className={cn("h-8 w-8", isRefetching && "animate-spin")}>
             <RefreshCw className="h-4 w-4" />
           </Button>
         </div>
@@ -1470,9 +1483,9 @@ const OrdersPage = () => {
             <span className="text-xs text-muted-foreground">Selecionar todos ({orders.length})</span>
           </div>
         )}
-        {orders.length === 0 && !isLoading ? (
+        {orders.length === 0 && !isFetching ? (
           <div className="bg-white rounded-xl border shadow-sm p-8 text-center text-muted-foreground text-sm">
-            Nenhum pedido encontrado com os filtros aplicados.
+            {searchRevision === 0 ? "Selecione os filtros e toque em Ver pedidos para carregar os dados." : error ? "A consulta não pôde ser concluída." : "Nenhum pedido encontrado com os filtros aplicados."}
           </div>
         ) : orders.map((order) => (
           <OrderMobileCard
@@ -1532,10 +1545,10 @@ const OrdersPage = () => {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {orders.length === 0 && !isLoading ? (
+              {orders.length === 0 && !isFetching ? (
                 <TableRow>
                   <TableCell colSpan={10} className="text-center py-12 text-muted-foreground">
-                    Nenhum pedido encontrado com os filtros aplicados.
+                    {searchRevision === 0 ? "Selecione os filtros e clique em Filtrar para carregar os pedidos." : error ? "A consulta não pôde ser concluída." : "Nenhum pedido encontrado com os filtros aplicados."}
                   </TableCell>
                 </TableRow>
               ) : orders.map((order) => {
