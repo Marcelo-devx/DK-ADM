@@ -338,55 +338,53 @@ const ProductsPage = () => {
             ? p.sub_category_names.join(', ')
             : '';
 
-          if (variants.length > 0) {
-            variants.forEach((v: any) => {
-              // flavors é objeto direto (FK), não array
-              const flavorName = v.flavors?.name ?? '';
+          // Produto base: descrição e campos de variação vazios.
+          rows.push([
+            sanitizeCell(p.sku || ''),
+            sanitizeCell(p.name || ''),
+            sanitizeCell(p.description),
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            '',
+            p.price ?? 0,
+            p.pix_price ?? 0,
+            p.cost_price ?? 0,
+            p.stock_quantity ?? 0,
+            sanitizeCell(p.category || ''),
+            sanitizeCell(p.sub_category || ''),
+            sanitizeCell(subCatNames),
+            sanitizeCell(p.brand || ''),
+            sanitizeCell(p.image_url || ''),
+            p.is_visible ? 'Sim' : 'Não'
+          ]);
 
-              rows.push([
-                sanitizeCell(p.sku || ''),
-                sanitizeCell(p.name || ''),
-                sanitizeCell(p.description),
-                sanitizeCell(v.sku || ''),
-                v.id ?? '',
-                sanitizeCell(flavorName),
-                v.volume_ml ?? '',
-                sanitizeCell(v.color || ''),
-                sanitizeCell(v.ohms || ''),
-                sanitizeCell(v.size || ''),
-                v.price ?? p.price ?? 0,
-                v.pix_price ?? p.pix_price ?? 0,
-                v.cost_price ?? p.cost_price ?? 0,
-                v.stock_quantity ?? 0,
-                p.price ?? 0,
-                p.pix_price ?? 0,
-                p.cost_price ?? 0,
-                p.stock_quantity ?? 0,
-                sanitizeCell(p.category || ''),
-                sanitizeCell(p.sub_category || ''),
-                sanitizeCell(subCatNames),
-                sanitizeCell(p.brand || ''),
-                sanitizeCell(p.image_url || ''),
-                p.is_visible ? 'Sim' : 'Não'
-              ]);
-            });
-          } else {
-            // produto sem variações — 1 linha com campos de variação vazios
+          variants.forEach((v: any) => {
+            // flavors é objeto direto (FK), não array
+            const flavorName = v.flavors?.name ?? '';
+
             rows.push([
               sanitizeCell(p.sku || ''),
               sanitizeCell(p.name || ''),
-              sanitizeCell(p.description),
               '',
-              '',
-              '',
-              '',
-              '',
-              '',
-              '',
-              p.price ?? 0,
-              p.pix_price ?? 0,
-              p.cost_price ?? 0,
-              p.stock_quantity ?? 0,
+              sanitizeCell(v.sku || ''),
+              v.id ?? '',
+              sanitizeCell(flavorName),
+              v.volume_ml ?? '',
+              sanitizeCell(v.color || ''),
+              sanitizeCell(v.ohms || ''),
+              sanitizeCell(v.size || ''),
+              v.price ?? p.price ?? 0,
+              v.pix_price ?? p.pix_price ?? 0,
+              v.cost_price ?? p.cost_price ?? 0,
+              v.stock_quantity ?? 0,
               p.price ?? 0,
               p.pix_price ?? 0,
               p.cost_price ?? 0,
@@ -398,7 +396,7 @@ const ProductsPage = () => {
               sanitizeCell(p.image_url || ''),
               p.is_visible ? 'Sim' : 'Não'
             ]);
-          }
+          });
         });
 
         const worksheet = XLSX.utils.aoa_to_sheet([headers, ...rows]);
