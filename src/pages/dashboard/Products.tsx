@@ -305,6 +305,7 @@ const ProductsPage = () => {
         const headers = [
           "SKU Produto",
           "Nome Produto",
+          "Descrição",
           "SKU Variação",
           "Variant ID",
           "Sabor",
@@ -345,6 +346,7 @@ const ProductsPage = () => {
               rows.push([
                 sanitizeCell(p.sku || ''),
                 sanitizeCell(p.name || ''),
+                sanitizeCell(p.description),
                 sanitizeCell(v.sku || ''),
                 v.id ?? '',
                 sanitizeCell(flavorName),
@@ -373,6 +375,7 @@ const ProductsPage = () => {
             rows.push([
               sanitizeCell(p.sku || ''),
               sanitizeCell(p.name || ''),
+              sanitizeCell(p.description),
               '',
               '',
               '',
