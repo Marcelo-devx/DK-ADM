@@ -98,7 +98,7 @@ interface Filters {
   paymentMethodFilter: string[];
 }
 
-const ORDERS_LIMIT = 10;
+const ORDERS_LIMIT = 20;
 const FILTER_BATCH_SIZE = 200;
 
 const hasAppliedFilters = (filters: Filters) => Boolean(
@@ -375,7 +375,6 @@ const OrdersPage = () => {
   const { data: ordersPage, isLoading, refetch, isRefetching, isFetching, error } = useQuery<OrdersPageResult, Error>({
     queryKey,
     queryFn: () => fetchLatestOrders(debouncedFilters, page),
-    enabled: searchRevision > 0,
     refetchOnWindowFocus: false,
   });
   const orders = ordersPage?.orders ?? [];
@@ -448,6 +447,12 @@ const OrdersPage = () => {
     setPaymentMethodFilter([]); setSearchOrderId(""); setSearchCPF("");
     setSearchClientName(""); setSearchEmail(""); setReadyToShipOnly(false);
     setDesktopOrderId(""); setDesktopCPF(""); setDesktopClientName(""); setDesktopEmail("");
+    setMobileReadyToShipOnly(false);
+    submitFilters({
+      readyToShipOnly: false,
+      startDate: "", endDate: "", orderId: "", cpf: "", clientName: "", email: "",
+      statusFilter: [], deliveryStatusFilter: [], paymentMethodFilter: [],
+    });
   };
 
   const hasActiveFilters = startDate || endDate || statusFilter.length > 0 || deliveryStatusFilter.length > 0 ||
@@ -979,11 +984,17 @@ const OrdersPage = () => {
     });
   };
 
+  const applyReadyToShipFilter = (next: boolean) => {
+    setReadyToShipOnly(next);
+    setMobileReadyToShipOnly(next);
+    submitFilters({ ...debouncedFilters, readyToShipOnly: next });
+  };
+
   const handleDesktopTextKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter") applyDesktopTextFilters();
   };
 
-  if (searchRevision > 0 && isLoading && orders.length === 0) {
+  if (isLoading && orders.length === 0) {
     return (
       <div className="relative pb-24">
         <div className="flex items-center justify-between mb-4">
@@ -1008,7 +1019,7 @@ const OrdersPage = () => {
           <h1 className="text-3xl font-bold flex items-center gap-2">
             <DollarSign className="h-7 w-7 text-green-600" /> Vendas
           </h1>
-          <Button variant="ghost" size="icon" onClick={() => refetch()} disabled={searchRevision === 0 || isFetching} className={cn("h-8 w-8", isRefetching && "animate-spin")}>
+          <Button variant="ghost" size="icon" onClick={() => refetch()} disabled={isFetching} className={cn("h-8 w-8", isRefetching && "animate-spin")}>
             <RefreshCw className="h-4 w-4" />
           </Button>
         </div>
@@ -1030,11 +1041,7 @@ const OrdersPage = () => {
         {/* Botão Prontos p/ Envio — fora do filtro para acesso rápido */}
         <Button
           variant="outline"
-          onClick={() => {
-            const next = !readyToShipOnly;
-            setReadyToShipOnly(next);
-            setMobileReadyToShipOnly(next);
-          }}
+          onClick={() => applyReadyToShipFilter(!readyToShipOnly)}
           className={cn(
             "h-10 gap-1.5 font-semibold text-sm px-3 shrink-0",
             readyToShipOnly
@@ -1269,7 +1276,7 @@ const OrdersPage = () => {
           {statusFilter.map(s => <span key={s} className="inline-flex items-center gap-1 bg-green-50 text-green-700 border border-green-200 rounded-full px-2 py-0.5 text-xs">{s}<button onClick={() => toggleStatusFilter(s)}><X className="w-3 h-3 ml-0.5" /></button></span>)}
           {deliveryStatusFilter.map(s => <span key={s} className="inline-flex items-center gap-1 bg-sky-50 text-sky-700 border border-sky-200 rounded-full px-2 py-0.5 text-xs">{s}<button onClick={() => toggleDeliveryStatusFilter(s)}><X className="w-3 h-3 ml-0.5" /></button></span>)}
           {paymentMethodFilter.map(s => <span key={s} className="inline-flex items-center gap-1 bg-purple-50 text-purple-700 border border-purple-200 rounded-full px-2 py-0.5 text-xs">{s}<button onClick={() => togglePaymentMethodFilter(s)}><X className="w-3 h-3 ml-0.5" /></button></span>)}
-          {readyToShipOnly && <span className="inline-flex items-center gap-1 bg-blue-600 text-white rounded-full px-2 py-0.5 text-xs">Prontos p/ Envio<button onClick={() => setReadyToShipOnly(false)}><X className="w-3 h-3 ml-0.5" /></button></span>}
+          {readyToShipOnly && <span className="inline-flex items-center gap-1 bg-blue-600 text-white rounded-full px-2 py-0.5 text-xs">Prontos p/ Envio<button onClick={() => applyReadyToShipFilter(false)}><X className="w-3 h-3 ml-0.5" /></button></span>}
         </div>
       )}
 
@@ -1409,7 +1416,7 @@ const OrdersPage = () => {
 
           <Button variant={readyToShipOnly ? "default" : "outline"} size="sm"
             className={cn("h-9 gap-2 text-xs", readyToShipOnly && "bg-blue-600")}
-            onClick={() => { setReadyToShipOnly(!readyToShipOnly); setSelectedIds(new Set()); }}>
+            onClick={() => applyReadyToShipFilter(!readyToShipOnly)}>
             <Package className="w-4 h-4" /> Prontos p/ Envio
           </Button>
 
@@ -1499,7 +1506,7 @@ const OrdersPage = () => {
           {statusFilter.map(s => <span key={s} className="inline-flex items-center gap-1 bg-green-50 text-green-700 border border-green-200 rounded-full px-2.5 py-0.5 text-xs font-medium">Status: {s}<button onClick={() => toggleStatusFilter(s)} className="hover:text-green-900 ml-0.5"><X className="w-3 h-3" /></button></span>)}
           {deliveryStatusFilter.map(s => <span key={s} className="inline-flex items-center gap-1 bg-sky-50 text-sky-700 border border-sky-200 rounded-full px-2.5 py-0.5 text-xs font-medium">Entrega: {s}<button onClick={() => toggleDeliveryStatusFilter(s)} className="hover:text-sky-900 ml-0.5"><X className="w-3 h-3" /></button></span>)}
           {paymentMethodFilter.map(s => <span key={s} className="inline-flex items-center gap-1 bg-purple-50 text-purple-700 border border-purple-200 rounded-full px-2.5 py-0.5 text-xs font-medium">Pagamento: {s}<button onClick={() => togglePaymentMethodFilter(s)} className="hover:text-purple-900 ml-0.5"><X className="w-3 h-3" /></button></span>)}
-          {readyToShipOnly && <span className="inline-flex items-center gap-1 bg-blue-600 text-white rounded-full px-2.5 py-0.5 text-xs font-medium">Prontos p/ Envio<button onClick={() => setReadyToShipOnly(false)} className="hover:opacity-80 ml-0.5"><X className="w-3 h-3" /></button></span>}
+          {readyToShipOnly && <span className="inline-flex items-center gap-1 bg-blue-600 text-white rounded-full px-2.5 py-0.5 text-xs font-medium">Prontos p/ Envio<button onClick={() => applyReadyToShipFilter(false)} className="hover:opacity-80 ml-0.5"><X className="w-3 h-3" /></button></span>}
           <button onClick={clearAllFilters} className="text-xs text-red-500 hover:text-red-700 underline ml-1">Limpar tudo</button>
         </div>
       )}
@@ -1515,7 +1522,7 @@ const OrdersPage = () => {
         )}
         {orders.length === 0 && !isFetching ? (
           <div className="bg-white rounded-xl border shadow-sm p-8 text-center text-muted-foreground text-sm">
-            {searchRevision === 0 ? "Selecione os filtros e toque em Ver pedidos para carregar os dados." : error ? "A consulta não pôde ser concluída." : "Nenhum pedido encontrado com os filtros aplicados."}
+            {error ? "A consulta não pôde ser concluída." : "Nenhum pedido encontrado com os filtros aplicados."}
           </div>
         ) : orders.map((order) => (
           <OrderMobileCard
@@ -1578,7 +1585,7 @@ const OrdersPage = () => {
               {orders.length === 0 && !isFetching ? (
                 <TableRow>
                   <TableCell colSpan={10} className="text-center py-12 text-muted-foreground">
-                    {searchRevision === 0 ? "Selecione os filtros e clique em Filtrar para carregar os pedidos." : error ? "A consulta não pôde ser concluída." : "Nenhum pedido encontrado com os filtros aplicados."}
+                    {error ? "A consulta não pôde ser concluída." : "Nenhum pedido encontrado com os filtros aplicados."}
                   </TableCell>
                 </TableRow>
               ) : orders.map((order) => {
