@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { ProductCombobox, SelectableItem } from "@/components/dashboard/ProductCombobox";
 import { Trash2, Plus, Package, Loader2, Save, RefreshCw, AlertTriangle } from "lucide-react";
 import { showSuccess, showError } from "@/utils/toast";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 interface OrderItem {
   id: number;
@@ -50,49 +50,13 @@ interface OrderItemsEditorProps {
 
 // ── Fetch price for a product/variant ──────────────────────────────────────
 async function fetchItemPrice(item: SelectableItem): Promise<number> {
-  if (item.variant_id) {
-    const { data } = await supabase
-      .from("product_variants")
-      .select("pix_price, price")
-      .eq("id", item.variant_id)
-      .single();
-    if (data) return Number(data.pix_price ?? data.price ?? 0);
-  } else {
-    const { data } = await supabase
-      .from("products")
-      .select("pix_price, price")
-      .eq("id", item.id)
-      .single();
-    if (data) return Number(data.pix_price ?? data.price ?? 0);
-  }
-  return 0;
-}
-
-// ── Stock helpers ──────────────────────────────────────────────────────────
-async function adjustStock(
-  item_id: number | null,
-  variant_id: string | null,
-  delta: number // positive = add back, negative = deduct
-) {
-  if (delta === 0) return;
-
-  // Use a SECURITY DEFINER RPC so stock adjustments bypass RLS restrictions
-  const { data, error } = await supabase.rpc("adjust_item_stock", {
-    p_variant_id: variant_id ?? null,
-    p_item_id: item_id ?? null,
-    p_delta: delta,
-  });
-
-  if (error) {
-    console.error("[OrderItemsEditor] adjustStock RPC error:", error.message, { item_id, variant_id, delta });
-    throw new Error(`Erro ao ajustar estoque: ${error.message}`);
-  }
-
-  if (data && !data.ok) {
-    console.warn("[OrderItemsEditor] adjustStock RPC returned not ok:", data, { item_id, variant_id, delta });
-  } else {
-    console.log(`[OrderItemsEditor] Estoque ajustado: ${data?.old_stock} → ${data?.new_stock} (delta ${delta})`, { variant_id, item_id });
-  }
+  const { data, error } = await supabase
+    .from(item.variant_id ? "product_variants" : "products")
+    .select("pix_price, price")
+    .eq("id", item.variant_id ?? item.id)
+    .single();
+  if (error) throw new Error(`Não foi possível consultar o preço: ${error.message}`);
+  return Number(data.pix_price ?? data.price ?? 0);
 }
 
 // ── Product search ─────────────────────────────────────────────────────────
@@ -178,7 +142,33 @@ const searchProducts = async (term: string): Promise<SelectableItem[]> => {
 };
 
 // ── Component ──────────────────────────────────────────────────────────────
-export function OrderItemsEditor({
+export function OrderItemsEditor(props: OrderItemsEditorProps) {
+  const { data, isLoading, error, refetch } = useQuery<OrderItem[], Error>({
+    queryKey: ["orderItemsEditor", props.orderId],
+    queryFn: async () => {
+      const { data: rows, error: fetchError } = await supabase
+        .from("order_items")
+        .select("*")
+        .eq("order_id", props.orderId)
+        .order("id");
+      if (fetchError) throw new Error(fetchError.message);
+      return rows;
+    },
+    refetchOnWindowFocus: false,
+  });
+
+  if (isLoading) return <div className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Carregando produtos do pedido…</div>;
+  if (error) return (
+    <div role="alert" className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+      <p>Não foi possível carregar os produtos. Nenhuma alteração pode ser salva.</p>
+      <Button variant="outline" size="sm" onClick={() => refetch()}>Tentar novamente</Button>
+    </div>
+  );
+
+  return <LoadedOrderItemsEditor key={JSON.stringify(data)} {...props} initialItems={data ?? []} />;
+}
+
+function LoadedOrderItemsEditor({
   orderId,
   initialItems,
   orderShippingCost,
@@ -251,6 +241,9 @@ export function OrderItemsEditor({
       setNewItems((prev) =>
         prev.map((it) => (it.tempId === tempId ? { ...it, price_at_purchase: price } : it))
       );
+    } catch (error: any) {
+      handleNewItemClear(tempId);
+      showError(error.message || "Não foi possível carregar o produto.");
     } finally {
       setLoadingPriceTempId(null);
     }
@@ -277,122 +270,73 @@ export function OrderItemsEditor({
     activeItems.reduce((acc, it) => acc + it.price_at_purchase * it.quantity, 0) +
     validNewItems.reduce((acc, it) => acc + it.price_at_purchase * it.quantity, 0);
 
-  const newTotal = itemsSubtotal + orderShippingCost + orderDonationAmount - orderCouponDiscount;
+  const newTotal = Math.max(0, itemsSubtotal - orderCouponDiscount) + orderShippingCost + orderDonationAmount;
 
   // ── Save ──────────────────────────────────────────────────────────────────
   const handleSave = async () => {
+    if (isSaving || loadingPriceTempId) return;
+    if (newItems.length !== validNewItems.length) {
+      showError("Selecione o produto de cada novo item ou remova a linha vazia antes de salvar.");
+      return;
+    }
+    if (activeItems.length + validNewItems.length === 0) {
+      showError("Adicione o produto substituto antes de remover o último item do pedido.");
+      return;
+    }
     setIsSaving(true);
     try {
-      // 1. Handle deleted items → return stock
-      for (const id of Array.from(deletedIds)) {
-        const original = items.find((it) => it.id === id);
-        if (original) {
-          await adjustStock(original.item_id, original.variant_id ?? null, +original._originalQuantity);
-          const { error } = await supabase.from("order_items").delete().eq("id", id);
-          if (error) throw new Error(`Erro ao remover item: ${error.message}`);
-        }
-      }
-
-      // 2. Update existing items → adjust stock diff
-      for (const item of activeItems) {
-        const qtyDiff = item._originalQuantity - item.quantity; // positive = we reduced qty → return stock
-        await adjustStock(item.item_id, item.variant_id ?? null, qtyDiff);
-        const { error } = await supabase
-          .from("order_items")
-          .update({
-            quantity: item.quantity,
-            price_at_purchase: item.price_at_purchase,
-            name_at_purchase: item.name_at_purchase,
-          })
-          .eq("id", item.id);
-        if (error) throw new Error(`Erro ao atualizar item: ${error.message}`);
-      }
-
-      // 3. Insert new items → deduct stock
-      let insertedRows: any[] = [];
-      if (validNewItems.length > 0) {
-        const toInsert = validNewItems.map((it) => ({
-          order_id: orderId,
+      const expectedItems = items.map(it => ({
+        id: it.id,
+        item_id: it.item_id,
+        item_type: it.item_type,
+        variant_id: it.variant_id ?? null,
+        quantity: it._originalQuantity,
+        price_at_purchase: it._originalPrice,
+        name_at_purchase: it._originalName,
+      }));
+      const desiredItems = [
+        ...activeItems.map(it => ({
+          id: it.id,
           item_id: it.item_id,
-          variant_id: it.variant_id,
           item_type: it.item_type,
+          variant_id: it.variant_id ?? null,
           quantity: it.quantity,
           price_at_purchase: it.price_at_purchase,
           name_at_purchase: it.name_at_purchase,
-        }));
-        const { data: inserted, error } = await supabase.from("order_items").insert(toInsert).select();
-        if (error) throw new Error(`Erro ao inserir itens: ${error.message}`);
-        insertedRows = inserted ?? [];
-
-        for (const it of validNewItems) {
-          await adjustStock(it.item_id, it.variant_id, -it.quantity);
-        }
-      }
-
-      // 4. Update order total automatically
-      const { error: orderError } = await supabase
-        .from("orders")
-        .update({ total_price: newTotal })
-        .eq("id", orderId);
-      if (orderError) throw new Error(`Erro ao atualizar total: ${orderError.message}`);
-
-      // 5. Register edit in order_history so client sees the badge
-      const { data: { user } } = await supabase.auth.getUser();
-      const changesSummary: string[] = [];
-      if (deletedIds.size > 0) changesSummary.push(`${deletedIds.size} item(s) removido(s)`);
-      if (validNewItems.length > 0) changesSummary.push(`${validNewItems.length} item(s) adicionado(s)`);
-      const updatedCount = activeItems.filter(
-        (it) => it.quantity !== it._originalQuantity || it.price_at_purchase !== it._originalPrice
-      ).length;
-      if (updatedCount > 0) changesSummary.push(`${updatedCount} item(s) alterado(s)`);
-      if (changesSummary.length === 0) changesSummary.push("itens do pedido editados");
-
-      const { error: historyError } = await supabase.from("order_history").insert({
-        order_id: orderId,
-        field_name: "items",
-        old_value: null,
-        new_value: changesSummary.join(", "),
-        changed_by: user?.id ?? null,
-        change_type: "items_edited",
-        reason: `Itens editados pelo admin: ${changesSummary.join(", ")}`,
+        })),
+        ...validNewItems.map(it => ({
+          id: null,
+          item_id: it.item_id,
+          item_type: it.item_type,
+          variant_id: it.variant_id,
+          quantity: it.quantity,
+          price_at_purchase: it.price_at_purchase,
+          name_at_purchase: it.name_at_purchase,
+        })),
+      ];
+      const { data, error } = await supabase.rpc("admin_save_order_items", {
+        p_order_id: orderId,
+        p_expected_items: expectedItems,
+        p_items: desiredItems,
       });
-      if (historyError) {
-        console.error("[OrderItemsEditor] Erro ao registrar histórico:", historyError);
-      }
-
-      // 6. Sincroniza o estado local com o que foi realmente persistido:
-      // remove itens excluídos, "confirma" os itens existentes (nova quantidade vira a original)
-      // e move os itens recém-inseridos da caixa "Novos itens" para a lista de itens salvos.
-      // Isso evita que o mesmo item pareça "não salvo" e seja inserido de novo em um segundo clique.
-      setItems([
-        ...activeItems.map((it) => ({
-          ...it,
-          _originalQuantity: it.quantity,
-          _originalPrice: it.price_at_purchase,
-          _originalName: it.name_at_purchase,
-        })),
-        ...insertedRows.map((row: any) => ({
-          id: row.id,
-          order_id: row.order_id,
-          item_id: row.item_id,
-          item_type: row.item_type,
-          quantity: row.quantity,
-          price_at_purchase: Number(row.price_at_purchase),
-          name_at_purchase: row.name_at_purchase,
-          image_url_at_purchase: row.image_url_at_purchase,
-          variant_id: row.variant_id,
-          _originalQuantity: row.quantity,
-          _originalPrice: Number(row.price_at_purchase),
-          _originalName: row.name_at_purchase,
-        })),
-      ]);
+      if (error) throw new Error(error.message);
+      const saved = data as { items: OrderItem[]; total: number };
+      const savedTotal = Number(saved.total);
+      setItems(saved.items.map(row => ({
+        ...row,
+        price_at_purchase: Number(row.price_at_purchase),
+        _originalQuantity: row.quantity,
+        _originalPrice: Number(row.price_at_purchase),
+        _originalName: row.name_at_purchase,
+      })));
       setNewItems([]);
       setDeletedIds(new Set());
-
-      showSuccess(`Itens e total do pedido #${orderId} atualizados! Novo total: ${fmt(newTotal)}`);
+      queryClient.setQueryData(["orderItemsEditor", orderId], saved.items);
       queryClient.invalidateQueries({ queryKey: ["ordersAdmin"] });
       queryClient.invalidateQueries({ queryKey: ["editedOrderIds"] });
-      onSaved(newTotal);
+      queryClient.invalidateQueries({ queryKey: ["orderItems", orderId] });
+      onSaved(savedTotal);
+      showSuccess(`Itens e total do pedido #${orderId} atualizados! Novo total: ${fmt(savedTotal)}`);
     } catch (err: any) {
       showError(err.message || "Erro ao salvar itens");
     } finally {
@@ -411,7 +355,7 @@ export function OrderItemsEditor({
     );
 
   return (
-    <div className="space-y-4">
+    <fieldset disabled={isSaving || loadingPriceTempId !== null} className="space-y-4 min-w-0">
       {/* Active existing items */}
       {activeItems.length > 0 && (
         <div className="space-y-2">
@@ -644,7 +588,7 @@ export function OrderItemsEditor({
         <Button
           size="sm"
           onClick={handleSave}
-          disabled={!hasChanges || isSaving}
+          disabled={!hasChanges || isSaving || loadingPriceTempId !== null}
           className="gap-1.5"
         >
           {isSaving ? (
@@ -654,6 +598,6 @@ export function OrderItemsEditor({
           )}
         </Button>
       </div>
-    </div>
+    </fieldset>
   );
 }

@@ -128,8 +128,7 @@ export const OrderDetailModal = ({ order, isOpen, onClose, onMarkDelivered, isMa
     ? freeShippingRules.find(rule => subtotal >= Number(rule.min_order_value))
     : null;
 
-  // O total composto: subtotal dos itens + frete + doação - desconto de cupom
-  const finalPaidTotal = subtotal + (Number(order.shipping_cost) || 0) + (Number(order.donation_amount) || 0) - (Number(order.coupon_discount) || 0);
+  const finalPaidTotal = Number(order.total_price);
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
