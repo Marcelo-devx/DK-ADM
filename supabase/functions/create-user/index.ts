@@ -21,7 +21,71 @@ serve(async (req) => {
     })
   }
 
+  if (req.method !== 'POST') {
+    return new Response(JSON.stringify({ error: 'Método não permitido.' }), {
+      status: 405,
+      headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Allow': 'GET, POST, OPTIONS' },
+    })
+  }
+
   try {
+    const token = req.headers.get('Authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1]
+    if (!token) {
+      console.warn(`[${FN}] Solicitação recusada: autenticação ausente.`)
+      return new Response(JSON.stringify({ error: 'Autenticação necessária.' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+
+    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+    const supabaseAdmin = createClient(
+      Deno.env.get('SUPABASE_URL') ?? '',
+      serviceRoleKey,
+      { auth: { persistSession: false } }
+    )
+
+    let actorId = 'service_role'
+    if (!serviceRoleKey || token !== serviceRoleKey) {
+      const { data: callerData, error: callerError } = await supabaseAdmin.auth.getUser(token)
+      if (callerError || !callerData.user) {
+        console.warn(`[${FN}] Solicitação recusada: sessão inválida.`)
+        return new Response(JSON.stringify({ error: 'Sessão inválida ou expirada.' }), {
+          status: 401,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+
+      actorId = callerData.user.id
+      const { data: profile, error: profileError } = await supabaseAdmin
+        .from('profiles')
+        .select('role, is_blocked')
+        .eq('id', actorId)
+        .maybeSingle()
+      const { data: blockedAccount, error: blockedError } = await supabaseAdmin
+        .from('security_blocked_accounts')
+        .select('user_id')
+        .eq('user_id', actorId)
+        .maybeSingle()
+
+      if (profileError || blockedError) {
+        console.error(`[${FN}] Falha ao verificar autorização.`, { actorId })
+        return new Response(JSON.stringify({ error: 'Não foi possível verificar a autorização.' }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+
+      if (!profile || profile.is_blocked || blockedAccount ||
+        !['adm', 'gerente_geral', 'gerente'].includes(profile.role)) {
+        console.warn(`[${FN}] Solicitação recusada: usuário sem autorização.`, { actorId })
+        return new Response(JSON.stringify({ error: 'Sem permissão para cadastrar clientes.' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+    }
+
     const body = await req.json()
     const { email, password, first_name, last_name, cpf_cnpj, phone, gender } = body
 
@@ -32,13 +96,7 @@ serve(async (req) => {
       })
     }
 
-    console.log(`[${FN}] Criando usuário: ${email}`)
-
-    const supabaseAdmin = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
-      { auth: { persistSession: false } }
-    )
+    console.log(`[${FN}] Criação de usuário autorizada.`, { actorId })
 
     const { data: createdUser, error: createError } = await supabaseAdmin.auth.admin.createUser({
       email,
