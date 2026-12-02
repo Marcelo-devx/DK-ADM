@@ -43,6 +43,15 @@
 - Nas duas funções de cron e duas buscas de perfis, acrescentado filtro de autorização para equipe (`adm`, `gerente_geral`, `gerente`, `logistica`) ou servidor. Usuários autenticados sem esses papéis não recebem resultados.
 - Testes sem alteração de dados confirmaram bloqueio de resultados para usuário sem autorização e consulta de contagem permitida para administrador e servidor.
 
+### Extensão pg_trgm
+
+- A pedido do usuário, corrigido isoladamente o aviso `Extension in Public`: `pg_trgm` 1.6 movido de `public` para o schema existente `extensions`, sem remover ou atualizar a extensão.
+- Não foram encontradas referências textuais às funções/classes/operadores examinados do pg_trgm nas funções de aplicação do banco ou no código de frontend/Edge Functions pesquisado.
+- Preservados os identificadores e as classes de operadores dos cinco índices de busca em `profiles` (email, first_name, last_name, cpf_cnpj, phone); todos continuam válidos e prontos.
+- Testes de leitura ILIKE nos cinco campos passaram após a mudança, com varredura sequencial desestimulada na transação de teste. A função de similaridade foi testada para `authenticated` e `service_role`.
+- Nenhum dado, grant, política RLS, função de pagamento ou integração foi alterado nesta correção. Não foi realizado teste ponta a ponta pelo navegador.
+- Atualizar o Advisor para confirmar a remoção desse aviso; a revisão dos demais avisos continua pausada.
+
 ## Compatibilidade: evidência e lacunas
 
 ### Código localizado
@@ -71,7 +80,7 @@
 5. **Aplicar regras mínimas por função:** validar identidade, titularidade, papéis, conta bloqueada e entradas relevantes; revisar RLS e grants separadamente. Funções SECURITY DEFINER podem operar sem as restrições de RLS do chamador, conforme os privilégios do proprietário.
 6. **Corrigir em lotes pequenos:** registrar o estado anterior, preservar assinaturas e dependências necessárias, verificar cada lote antes de continuar. Usar alterações transacionais quando apropriado.
 7. **Verificar compatibilidade:** testes não destrutivos de permissões; depois fluxos de compra e integração em ambiente de teste apropriado. Confirmar Pix, cartão e n8n antes de declarar a revisão concluída.
-8. **Reexecutar o Advisor:** distinguir avisos resolvidos, acessos públicos justificados e riscos pendentes. Revisar `pg_trgm` em `public` por último, após avaliar dependências de busca.
+8. **Reexecutar o Advisor:** distinguir avisos resolvidos, acessos públicos justificados e riscos pendentes. O `pg_trgm` já foi movido para `extensions`; confirmar que o aviso correspondente desapareceu.
 
 ## Critérios para concluir
 
