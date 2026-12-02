@@ -99,6 +99,13 @@ interface Filters {
 }
 
 const ORDERS_LIMIT = 10;
+const FILTER_BATCH_SIZE = 200;
+
+const hasAppliedFilters = (filters: Filters) => Boolean(
+  filters.readyToShipOnly || filters.startDate || filters.endDate || filters.orderId ||
+  filters.cpf || filters.clientName || filters.email || filters.statusFilter.length ||
+  filters.deliveryStatusFilter.length || filters.paymentMethodFilter.length
+);
 
 interface OrdersPageResult {
   orders: Order[];
@@ -135,10 +142,18 @@ const fetchLatestOrders = async (filters: Filters, page: number): Promise<Orders
       profileQuery = profileQuery.ilike("cpf_cnpj", `%${cleanSearch}%`);
     }
 
-    const { data: matchedProfiles, error: profileFilterError } = await profileQuery;
-    if (profileFilterError) throw new Error(profileFilterError.message);
-    if (!matchedProfiles || matchedProfiles.length === 0) return { orders: [], total: 0 };
-    filteredUserIds = matchedProfiles.map((p: any) => p.id);
+    filteredUserIds = [];
+    let profileOffset = 0;
+    while (true) {
+      const { data: matchedProfiles, error: profileFilterError } = await profileQuery
+        .order("id")
+        .range(profileOffset, profileOffset + FILTER_BATCH_SIZE - 1);
+      if (profileFilterError) throw new Error(profileFilterError.message);
+      if (!matchedProfiles?.length) break;
+      filteredUserIds.push(...matchedProfiles.map(p => p.id));
+      profileOffset += matchedProfiles.length;
+    }
+    if (filteredUserIds.length === 0) return { orders: [], total: 0 };
   }
 
   // 2. Monta a query — sem order_items para evitar timeout
@@ -179,29 +194,43 @@ const fetchLatestOrders = async (filters: Filters, page: number): Promise<Orders
     q = q.in("user_id", filteredUserIds);
   }
 
-  const offset = (page - 1) * ORDERS_LIMIT;
-  const { data: orders, error: ordersError, count } = await q
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .range(offset, offset + ORDERS_LIMIT - 1);
+  const withoutPagination = hasAppliedFilters(filters);
+  const batchSize = withoutPagination ? FILTER_BATCH_SIZE : ORDERS_LIMIT;
+  let offset = withoutPagination ? 0 : (page - 1) * ORDERS_LIMIT;
+  const orderedQuery = q.order("created_at", { ascending: false }).order("id", { ascending: false });
+  const { data: firstBatch, error: ordersError, count } = await orderedQuery
+    .range(offset, offset + batchSize - 1);
 
   if (ordersError) throw new Error(ordersError.message);
-  await recordAdminAccess('orders', 'view', { count: orders?.length ?? 0, orderIds: (orders ?? []).slice(0, 1000).map(o => o.id) });
-  if (!orders || orders.length === 0) return { orders: [], total: count ?? 0 };
+  const orders = firstBatch ?? [];
+  if (withoutPagination) {
+    // Carrega em lotes para não truncar o resultado no limite da API.
+    let batchLength = orders.length;
+    while (batchLength > 0 && (count === null || orders.length < count)) {
+      offset += batchLength;
+      const { data: batch, error: batchError } = await orderedQuery
+        .range(offset, offset + batchSize - 1);
+      if (batchError) throw new Error(batchError.message);
+      batchLength = batch?.length ?? 0;
+      orders.push(...(batch ?? []));
+    }
+  }
+  await recordAdminAccess('orders', 'view', { count: orders.length, orderIds: orders.slice(0, 1000).map(o => o.id) });
+  if (orders.length === 0) return { orders: [], total: count ?? 0 };
 
   // 3. Busca profiles dos pedidos retornados
   const userIds = [...new Set(orders.map((o: any) => o.user_id).filter(Boolean))];
-  let profilesMap = new Map<string, any>();
+  const profilesMap = new Map<string, any>();
 
-  if (userIds.length > 0) {
+  for (let i = 0; i < userIds.length; i += FILTER_BATCH_SIZE) {
     const { data: profilesData, error: profilesError } = await supabase
       .from("profiles")
       .select("id, first_name, last_name, email, phone, cpf_cnpj, is_vip, is_cop")
-      .in("id", userIds);
+      .in("id", userIds.slice(i, i + FILTER_BATCH_SIZE));
 
     if (profilesError) throw new Error(profilesError.message);
-    if (profilesData) {
-      profilesMap = new Map(profilesData.map(p => [p.id, p]));
+    for (const profile of profilesData ?? []) {
+      profilesMap.set(profile.id, profile);
     }
   }
 
@@ -351,7 +380,8 @@ const OrdersPage = () => {
   });
   const orders = ordersPage?.orders ?? [];
   const totalOrders = ordersPage?.total ?? 0;
-  const totalPages = Math.max(1, Math.ceil(totalOrders / ORDERS_LIMIT));
+  const withoutPagination = hasAppliedFilters(debouncedFilters);
+  const totalPages = withoutPagination ? 1 : Math.max(1, Math.ceil(totalOrders / ORDERS_LIMIT));
 
   useEffect(() => {
     if (ordersPage && page > totalPages) {
@@ -1844,7 +1874,13 @@ const OrdersPage = () => {
 
       </div>
 
-      {!error && totalOrders > 0 && (
+      {!error && totalOrders > 0 && withoutPagination && (
+        <p className="mt-4 text-sm text-muted-foreground" aria-live="polite">
+          Mostrando todos os {orders.length} pedidos encontrados
+        </p>
+      )}
+
+      {!error && totalOrders > 0 && !withoutPagination && (
         <nav aria-label="Paginação de pedidos" className="mt-4 flex flex-col items-center justify-between gap-3 rounded-lg border bg-white px-4 py-3 sm:flex-row">
           <span className="text-sm text-muted-foreground">
             Mostrando {(page - 1) * ORDERS_LIMIT + 1}–{(page - 1) * ORDERS_LIMIT + orders.length} de {totalOrders} pedidos
