@@ -7,6 +7,8 @@ import { useUser } from "@/hooks/useUser";
 import { SessionContextProvider } from "./components/SessionContextProvider";
 import Index from "./pages/Index";
 import Login from "./pages/Login";
+import AuthCallback from "./pages/AuthCallback";
+import ResetPassword from "./pages/ResetPassword";
 import ProductDetail from "./pages/ProductDetail";
 import MyOrders from "./pages/MyOrders";
 import MyProfile from "./pages/MyProfile";
@@ -106,6 +108,8 @@ const App = () => (
           <Routes>
             <Route path="/" element={<Index />} />
             <Route path="/login" element={<Login />} />
+            <Route path="/auth/callback" element={<AuthCallback />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="/product/:id" element={<ProductDetail />} />
             <Route path="/meus-pedidos" element={<MyOrders />} />
             <Route path="/meu-perfil" element={<MyProfile />} />

@@ -1,7 +1,6 @@
-import { Auth } from "@supabase/auth-ui-react";
-import { ThemeSupa } from "@supabase/auth-ui-shared";
+import { CaptchaAuthForm } from "@/components/CaptchaAuthForm";
 import { supabase } from "@/integrations/supabase/client";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useSession } from "@/components/SessionContextProvider";
 import { useEffect, useRef } from "react";
 
@@ -9,6 +8,7 @@ const DASHBOARD_ROLES = ['adm', 'gerente', 'gerente_geral', 'logistica'];
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const session = useSession();
   const redirected = useRef(false);
 
@@ -52,12 +52,7 @@ export default function LoginPage() {
           </div>
 
           <div className="rounded-2xl bg-white p-4 sm:p-6 border border-slate-200 shadow-sm">
-            <Auth
-              supabaseClient={supabase}
-              appearance={{ theme: ThemeSupa }}
-              theme="light"
-              providers={[]}
-            />
+            <CaptchaAuthForm initialError={location.state?.authError} />
           </div>
         </div>
       </div>
