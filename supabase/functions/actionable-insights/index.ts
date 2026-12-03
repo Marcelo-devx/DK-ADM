@@ -46,11 +46,43 @@ serve(async (req) => {
   console.log("[actionable-insights] Iniciando execução");
 
   try {
-    const supabaseAdmin = createClient(
-      Deno.env.get('SUPABASE_URL') ?? '',
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
-      { auth: { persistSession: false } }
-    );
+    const token = req.headers.get('Authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1];
+    if (!token) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+    const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+    if (!supabaseUrl || !serviceKey) throw new Error('Missing Supabase credentials');
+    if (token !== serviceKey) {
+      const caller = createClient(supabaseUrl, Deno.env.get('SUPABASE_ANON_KEY') ?? '', {
+        global: { headers: { Authorization: `Bearer ${token}` } },
+        auth: { persistSession: false },
+      });
+      const { data: userData, error: userError } = await caller.auth.getUser(token);
+      if (userError || !userData.user) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const [roleResult, blockedResult] = await Promise.all([
+        caller.rpc('get_my_role'), caller.rpc('is_account_blocked'),
+      ]);
+      if (roleResult.error || blockedResult.error || blockedResult.data !== false ||
+          !['adm', 'gerente_geral', 'gerente'].includes(roleResult.data)) {
+        console.warn('[actionable-insights] Usuário sem autorização');
+        return new Response(JSON.stringify({ error: 'Forbidden' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+    }
+    const supabaseAdmin = createClient(supabaseUrl, serviceKey, {
+      auth: { persistSession: false },
+    });
 
     // ── 1. ASSOCIAÇÕES DE PRODUTOS (Cross-sell) ──────────────────────────────
     let associations = [];

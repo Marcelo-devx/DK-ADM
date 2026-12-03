@@ -123,7 +123,11 @@ const MyProfilePage = () => {
       const { data: cpfExists, error: cpfCheckError } = await supabase
         .rpc("check_cpf_exists", { cpf_input: newCpf, exclude_user_id: user!.id });
 
-      if (!cpfCheckError && cpfExists === true) {
+      if (cpfCheckError) {
+        showError("Não foi possível verificar o CPF/CNPJ. Tente novamente.");
+        return;
+      }
+      if (cpfExists === true) {
         showError("Este CPF/CNPJ já está cadastrado em outra conta. Verifique os dados e tente novamente.");
         return;
       }
