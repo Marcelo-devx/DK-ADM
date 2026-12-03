@@ -77,7 +77,10 @@ const extractRowFields = (row: Record<string, unknown>) => {
   const rawPoints =
     row['pontos'] ?? row['Pontos'] ?? row['PONTOS'] ?? row['ponto'] ?? row['Ponto'] ??
     row['ponto(s)'] ?? row['Ponto(s)'] ?? '0'
-  const points = parseInt(String(rawPoints).replace(/[^0-9-]/g, ''), 10)
+  const text = String(rawPoints).trim()
+  const points = typeof rawPoints === 'number'
+    ? rawPoints
+    : /^-?(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(text) ? Number(text.replace(/\./g, '')) : NaN
   return { email: normalizeEmail(email), points }
 }
 
@@ -156,27 +159,29 @@ export default function BulkAddPoints() {
       for (let i = 0; i < rows.length; i++) {
         const { email, points } = extractRowFields(rows[i])
 
-        if (!email || isNaN(points) || points < 0) {
+        if (!email || !Number.isInteger(points) || points < 0 || points > 2147483647) {
           results.push({
             email: email || 'N/A',
-            newPoints: points || 0,
+            newPoints: Number.isFinite(points) ? points : 0,
             currentPoints: 0,
             userId: null,
             status: 'invalid',
-            error: !email ? 'Email ausente' : isNaN(points) ? 'Pontos inválidos' : 'Pontos negativos não permitidos',
+            error: !email ? 'Email ausente' : 'Informe pontos inteiros entre 0 e 2.147.483.647',
           })
           setAnalyzeProgress(i + 1)
           continue
         }
 
         // busca userId
-        const { data: uid } = await supabase.rpc('get_user_id_by_email', { user_email: email })
+        const { data: uid, error: lookupError } = await supabase.rpc('get_user_id_by_email', { user_email: email })
+        if (lookupError) throw new Error('Não foi possível consultar os clientes. Confira sua sessão e permissão de importação.')
         let userId = resolveUserId(uid)
 
         // fallback typo hormail → hotmail
         if (!userId && email.includes('hormail.com')) {
           const fixed = email.replace('hormail.com', 'hotmail.com')
-          const { data: uid2 } = await supabase.rpc('get_user_id_by_email', { user_email: fixed })
+          const { data: uid2, error: fallbackError } = await supabase.rpc('get_user_id_by_email', { user_email: fixed })
+          if (fallbackError) throw new Error('Não foi possível consultar os clientes. Confira sua sessão e permissão de importação.')
           userId = resolveUserId(uid2)
         }
 
@@ -188,13 +193,15 @@ export default function BulkAddPoints() {
         }
 
         // busca pontos atuais
-        const { data: profile } = await supabase
+        const { data: profile, error: profileError } = await supabase
           .from('profiles')
           .select('points')
           .eq('id', userId)
           .single()
-
-        const currentPoints = (profile as { points?: number } | null)?.points ?? 0
+        if (profileError || !profile || !Number.isInteger(profile.points)) {
+          throw new Error('Não foi possível conferir o saldo atual. A importação não foi liberada.')
+        }
+        const currentPoints = profile.points as number
 
         results.push({
           email,
@@ -247,37 +254,23 @@ export default function BulkAddPoints() {
 
     for (let i = 0; i < toProcess.length; i++) {
       const row = toProcess[i]
-
-      // SET direto com o valor da planilha (substitui ou adiciona — mesmo UPDATE)
-      const { error: updateError } = await supabase
-        .from('profiles')
-        .update({ points: row.newPoints })
-        .eq('id', row.userId!)
-
-      if (updateError) {
-        results.push({ email: row.email, userId: row.userId!, newPoints: row.newPoints, status: 'failed', error: updateError.message })
-        setImportProgress(i + 1)
-        continue
+      try {
+        const { data, error } = await supabase.rpc('admin_set_imported_points', {
+          p_user_id: row.userId!,
+          p_expected_points: row.currentPoints,
+          p_new_points: row.newPoints,
+        })
+        if (error || data?.success !== true) {
+          const message = error?.code === '40001'
+            ? 'O saldo mudou desde a análise. Analise a planilha novamente.'
+            : 'Não foi possível confirmar a importação. Confira sua sessão e analise novamente.'
+          results.push({ email: row.email, userId: row.userId!, newPoints: row.newPoints, status: 'failed', error: message })
+        } else {
+          results.push({ email: row.email, userId: row.userId!, newPoints: row.newPoints, status: 'success' })
+        }
+      } catch {
+        results.push({ email: row.email, userId: row.userId!, newPoints: row.newPoints, status: 'failed', error: 'Sem confirmação do servidor. Confira o saldo e analise novamente antes de tentar.' })
       }
-
-      // Histórico de fidelidade
-      const description =
-        row.status === 'will_replace'
-          ? `Pontos atualizados via importação em massa (anterior: ${row.currentPoints})`
-          : 'Pontos adicionados via importação em massa'
-
-      const { error: histError } = await supabase.from('loyalty_history').insert({
-        user_id: row.userId!,
-        points: row.newPoints,
-        description,
-        operation_type: 'bonus',
-      })
-
-      if (histError) {
-        console.error('[BulkAddPoints] erro ao gravar histórico:', histError.message)
-      }
-
-      results.push({ email: row.email, userId: row.userId!, newPoints: row.newPoints, status: 'success' })
       setImportProgress(i + 1)
 
       if (i % 20 === 0) {

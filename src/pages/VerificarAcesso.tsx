@@ -3,6 +3,7 @@ import { useSearchParams, useNavigate } from "react-router-dom";
 import { Loader2, ShieldCheck, RotateCcw, ArrowLeft } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { validateManualAccessLink } from "@/utils/manualAccessLink";
 
 const SUPABASE_URL = "https://jrlozhhvwqfmjtkmvukf.supabase.co";
 
@@ -18,19 +19,23 @@ export default function VerificarAcesso() {
   const [success, setSuccess] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const submitting = useRef(false);
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
 
   const handleVerify = async () => {
-    if (code.trim().length !== 6) {
+    if (submitting.current) return;
+    if (!/^\d{6}$/.test(code.trim())) {
       setError("Digite os 6 dígitos do código.");
       return;
     }
 
+    submitting.current = true;
     setLoading(true);
     setError("");
+    let accepted = false;
 
     try {
       const res = await fetch(`${SUPABASE_URL}/functions/v1/admin-verify-otp`, {
@@ -39,28 +44,28 @@ export default function VerificarAcesso() {
         body: JSON.stringify({
           email: email.trim().toLowerCase(),
           code: code.trim(),
-          redirect_to: window.location.origin + "/meus-pedidos",
+          redirect_to: new URL("/meus-pedidos", window.location.origin).href,
         }),
       });
 
       const data = await res.json();
-
-      if (!res.ok) {
-        setError(data.error || "Código inválido. Tente novamente.");
+      if (!res.ok || data?.success !== true) {
+        setError("Não foi possível validar o acesso. Confira o código ou solicite um novo.");
         return;
       }
-
+      const actionLink = validateManualAccessLink(data.action_link, window.location.origin);
+      accepted = true;
       setSuccess(true);
-
-      // Redireciona para o magic link que loga o usuário automaticamente
-      setTimeout(() => {
-        window.location.href = data.action_link;
-      }, 800);
-
+      window.location.assign(actionLink);
     } catch {
-      setError("Erro de conexão. Tente novamente.");
+      accepted = false;
+      setSuccess(false);
+      setError("Não foi possível concluir o acesso com segurança. Tente novamente ou contate o suporte.");
     } finally {
-      setLoading(false);
+      if (!accepted) {
+        submitting.current = false;
+        setLoading(false);
+      }
     }
   };
 

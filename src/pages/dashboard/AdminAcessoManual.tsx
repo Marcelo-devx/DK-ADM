@@ -27,8 +27,11 @@ export default function AdminAcessoManual() {
   const [copiedPass, setCopiedPass] = useState(false);
 
   const getToken = async () => {
-    const { data } = await supabase.auth.getSession();
-    return data.session?.access_token ?? null;
+    const { data, error } = await supabase.auth.getSession();
+    if (error || !data.session?.access_token) {
+      throw new Error("Sua sessão expirou. Entre novamente antes de continuar.");
+    }
+    return data.session.access_token;
   };
 
   const handleGenerateOtp = async () => {
@@ -52,7 +55,11 @@ export default function AdminAcessoManual() {
       });
 
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Erro ao gerar código");
+      if (!res.ok || data?.success !== true || typeof data.code !== "string" ||
+          !/^\d{6}$/.test(data.code) || typeof data.expires_at !== "string" ||
+          !Number.isFinite(Date.parse(data.expires_at)) || Date.parse(data.expires_at) <= Date.now()) {
+        throw new Error("O servidor não confirmou a geração de um código válido.");
+      }
 
       setGeneratedOtp({ code: data.code, expires_at: data.expires_at });
       toast.success("Código gerado com sucesso!");
@@ -84,7 +91,9 @@ export default function AdminAcessoManual() {
       });
 
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Erro ao gerar senha");
+      if (!res.ok || data?.success !== true || typeof data.password !== "string" || !data.password) {
+        throw new Error("O servidor não confirmou a geração da senha.");
+      }
 
       setGeneratedPass(data.password);
       toast.success("Nova senha definida com sucesso!");
