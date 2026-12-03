@@ -36,7 +36,7 @@ interface Variant {
 }
 
 const fetchProduct = async (id: string) => {
-  const { data, error } = await supabase.from('products').select('*').eq('id', id).single();
+  const { data, error } = await supabase.from('products').select('id, created_at, name, description, price, image_url, stock_quantity, category, is_featured, is_visible, brand, sub_category, sku, pix_price').eq('id', id).single();
   if (error) throw error;
   return data as Product;
 };
@@ -44,7 +44,7 @@ const fetchProduct = async (id: string) => {
 const fetchVariants = async (productId: string) => {
   const { data, error } = await supabase
     .from('product_variants')
-    .select(`*, flavors(name)`)
+    .select(`id, product_id, flavor_id, volume_ml, sku, price, stock_quantity, is_active, created_at, pix_price, color, ohms, size, flavors(name)`)
     .eq('product_id', productId)
     .order('created_at', { ascending: true });
   if (error) throw error;

@@ -688,13 +688,13 @@ const OrdersPage = () => {
 
       let costsMap = new Map<number, number>();
       if (productIds.size > 0) {
-        const { data: productsData } = await supabase.from("products").select("id, cost_price").in("id", Array.from(productIds));
+        const { data: productsData } = await supabase.from("admin_products").select("id, cost_price").in("id", Array.from(productIds));
         productsData?.forEach((p: any) => costsMap.set(p.id, p.cost_price || 0));
       }
 
       let variantCostsMap = new Map<string, number>();
       if (productVariantIds.size > 0) {
-        const { data: variantsData } = await supabase.from("product_variants").select("id, cost_price").in("id", Array.from(productVariantIds));
+        const { data: variantsData } = await supabase.from("admin_product_variants").select("id, cost_price").in("id", Array.from(productVariantIds));
         variantsData?.forEach((v: any) => variantCostsMap.set(v.id, v.cost_price || 0));
       }
 
@@ -712,13 +712,13 @@ const OrdersPage = () => {
 
           let promoProductCosts = new Map<number, number>();
           if (promoProductIds.length > 0) {
-            const { data: ppData } = await supabase.from("products").select("id, cost_price").in("id", promoProductIds);
+            const { data: ppData } = await supabase.from("admin_products").select("id, cost_price").in("id", promoProductIds);
             ppData?.forEach((p: any) => promoProductCosts.set(p.id, p.cost_price || 0));
           }
 
           let promoVariantCosts = new Map<string, number>();
           if (promoVariantIds.length > 0) {
-            const { data: pvData } = await supabase.from("product_variants").select("id, cost_price").in("id", promoVariantIds);
+            const { data: pvData } = await supabase.from("admin_product_variants").select("id, cost_price").in("id", promoVariantIds);
             pvData?.forEach((v: any) => promoVariantCosts.set(v.id, v.cost_price || 0));
           }
 
@@ -848,13 +848,13 @@ const OrdersPage = () => {
 
       let costsMap = new Map<number, number>();
       if (productIds.size > 0) {
-        const { data: productsData } = await supabase.from("products").select("id, cost_price").in("id", Array.from(productIds));
+        const { data: productsData } = await supabase.from("admin_products").select("id, cost_price").in("id", Array.from(productIds));
         productsData?.forEach((p: any) => costsMap.set(p.id, p.cost_price || 0));
       }
 
       let variantCostsMap = new Map<string, number>();
       if (productVariantIds.size > 0) {
-        const { data: variantsData } = await supabase.from("product_variants").select("id, cost_price").in("id", Array.from(productVariantIds));
+        const { data: variantsData } = await supabase.from("admin_product_variants").select("id, cost_price").in("id", Array.from(productVariantIds));
         variantsData?.forEach((v: any) => variantCostsMap.set(v.id, v.cost_price || 0));
       }
 
@@ -872,13 +872,13 @@ const OrdersPage = () => {
 
           let promoProductCosts = new Map<number, number>();
           if (promoProductIds.length > 0) {
-            const { data: ppData } = await supabase.from("products").select("id, cost_price").in("id", promoProductIds);
+            const { data: ppData } = await supabase.from("admin_products").select("id, cost_price").in("id", promoProductIds);
             ppData?.forEach((p: any) => promoProductCosts.set(p.id, p.cost_price || 0));
           }
 
           let promoVariantCosts = new Map<string, number>();
           if (promoVariantIds.length > 0) {
-            const { data: pvData } = await supabase.from("product_variants").select("id, cost_price").in("id", promoVariantIds);
+            const { data: pvData } = await supabase.from("admin_product_variants").select("id, cost_price").in("id", promoVariantIds);
             pvData?.forEach((v: any) => promoVariantCosts.set(v.id, v.cost_price || 0));
           }
 

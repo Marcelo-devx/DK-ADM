@@ -224,7 +224,7 @@ export const ProductForm = ({
     
     if (productToClone) {
         const { data: fullVariants } = await supabase
-            .from("product_variants")
+            .from("admin_product_variants")
             .select("*")
             .eq("product_id", productIdStr);
         

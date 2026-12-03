@@ -52,13 +52,13 @@ const fetchSupplierOrders = async () => {
 const fetchProductsWithVariants = async () => {
   // Busca produtos e suas variações com os nomes dos sabores
   const { data, error } = await supabase
-    .from("products")
+    .from("admin_products")
     .select(`
-      id, 
-      name, 
-      stock_quantity, 
+      id,
+      name,
+      stock_quantity,
       cost_price,
-      product_variants (
+      product_variants:admin_product_variants(
         id,
         flavor_id,
         volume_ml,
@@ -214,7 +214,7 @@ const SupplierOrdersPage = () => {
           // Se for uma variação, atualiza o estoque da variação
           if (item.variant_id) {
             const { data: variant } = await supabase
-              .from("product_variants")
+              .from("admin_product_variants")
               .select("stock_quantity, cost_price")
               .eq("id", item.variant_id)
               .single();
@@ -233,7 +233,7 @@ const SupplierOrdersPage = () => {
           } else {
             // Se for produto simples, atualiza o estoque do produto
             const { data: product } = await supabase
-              .from("products")
+              .from("admin_products")
               .select("stock_quantity, cost_price")
               .eq("id", item.product_id)
               .single();

@@ -113,7 +113,7 @@ export const ProductVariantManager = ({
     queryKey: ["productVariants", productId],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("product_variants")
+        .from("admin_product_variants")
         .select(`*, flavors(name)`)
         .eq("product_id", productId!)
         .order("created_at", { ascending: true });

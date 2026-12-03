@@ -80,8 +80,8 @@ const fetchFinancialSummary = async (startDate?: string, endDate?: string) => {
   }, {});
 
   const { data: products } = await supabase
-    .from("products")
-    .select(`id, stock_quantity, cost_price, price, name, brand, variants:product_variants(price, cost_price, stock_quantity, flavors(name), color, size, ohms, volume_ml)`);
+    .from("admin_products")
+    .select(`id, stock_quantity, cost_price, price, name, brand, variants:admin_product_variants(price, cost_price, stock_quantity, flavors(name), color, size, ohms, volume_ml)`);
   const { data: promos } = await supabase.from("promotions").select("stock_quantity, price, name");
 
   const { data: profilesPoints } = await supabase.from("profiles").select("points");

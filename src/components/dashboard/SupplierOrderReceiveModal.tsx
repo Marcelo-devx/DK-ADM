@@ -49,7 +49,7 @@ interface SupplierOrderReceiveModalProps {
 const fetchSupplierOrderItems = async (orderId: number): Promise<SupplierOrderItem[]> => {
   const { data, error } = await supabase
     .from("supplier_order_items")
-    .select(`id, product_id, variant_id, variant_name, quantity, unit_cost, products (name, cost_price), product_variants (cost_price, volume_ml, color, size, ohms, flavors(name))`)
+    .select(`id, product_id, variant_id, variant_name, quantity, unit_cost, products:admin_products(name, cost_price), product_variants:admin_product_variants(cost_price, volume_ml, color, size, ohms, flavors(name))`)
     .eq("supplier_order_id", orderId)
     .order("id", { ascending: true });
   if (error) throw error;

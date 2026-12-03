@@ -44,7 +44,7 @@ interface ProductVariantViewerProps {
 
 const fetchVariants = async (productId: number) => {
   const { data, error } = await supabase
-    .from("product_variants")
+    .from("admin_product_variants")
     .select(`*, flavors(name)`)
     .eq("product_id", productId)
     .order("price", { ascending: true });

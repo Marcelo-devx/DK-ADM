@@ -65,7 +65,7 @@ const searchProducts = async (term: string): Promise<SelectableItem[]> => {
 
   // 1. Busca produtos pelo nome (ou todos se sem termo)
   let productQuery = supabase
-    .from("products")
+    .from("admin_products")
     .select("id, name, stock_quantity, cost_price, price, pix_price")
     .eq("is_visible", true)
     .order("name", { ascending: true })
@@ -83,7 +83,7 @@ const searchProducts = async (term: string): Promise<SelectableItem[]> => {
 
   // 2. Busca variantes desses produtos (incluindo flavor_id, volume_ml e nome do sabor)
   const { data: variants } = await supabase
-    .from("product_variants")
+    .from("admin_product_variants")
     .select("id, product_id, flavor_id, volume_ml, ohms, size, color, stock_quantity, cost_price, price, pix_price, flavors(name)")
     .in("product_id", productIds)
     .eq("is_active", true)

@@ -41,10 +41,10 @@ export const useProductData = () => {
 
   const fetchProducts = async () => {
     const { data, error } = await supabase
-      .from("products")
+      .from("admin_products")
       .select(`
-          *, 
-          variants:product_variants(
+          *,
+          variants:admin_product_variants(
               id,
               sku,
               price,
@@ -147,7 +147,7 @@ export const useProductData = () => {
       const { data: newProduct, error } = await supabase
         .from("products")
         .insert([productData])
-        .select()
+        .select("id")
         .single();
       
       if (error) throw new Error(error.message);

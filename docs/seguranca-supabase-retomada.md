@@ -129,3 +129,9 @@ A pedido do usuário, esta etapa foi retomada de forma pontual para ajustar os a
 4. Criação/consulta de pedido e resposta no n8n com suas credenciais de servidor.
 5. Painel: pedido manual, insights, doações, aquecimento manual e execuções do cron.
 
+## Lote posterior — custos do catálogo no DK - ADM
+
+A leitura direta de `cost_price` foi restringida também para `authenticated`, após adaptação e build do painel. Equipe não bloqueada lê por `admin_products`/`admin_product_variants`; servidor mantém os grants originais. Escritas/RLS e dados cadastrados foram preservados. Checkout e pagamentos não foram alterados neste lote.
+
+Inventário de arquivos/consultas, regras das views, funções de reajuste, verificações e orientações de publicação: [Custos do catálogo — acesso exclusivo de equipe](catalogo-custos-acesso-equipe.md). Publicar o DK - ADM atualizado para substituir as consultas antigas de custos.
+

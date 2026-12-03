@@ -88,11 +88,11 @@ const searchProducts = async (term: string): Promise<SelectableItem[]> => {
 
   // Busca variantes diretamente com join ao produto
   let variantQuery = supabase
-    .from("product_variants")
+    .from("admin_product_variants")
     .select(
       `id, volume_ml, cost_price, stock_quantity, ohms, size, color,
        flavors(name),
-       products!inner(id, name, brand, category, cost_price, stock_quantity)`
+       products:admin_products!inner(id, name, brand, category, cost_price, stock_quantity)`
     )
     .eq("is_active", true)
     .order("id")
@@ -106,7 +106,7 @@ const searchProducts = async (term: string): Promise<SelectableItem[]> => {
 
   // Busca produtos sem variantes
   let productQuery = supabase
-    .from("products")
+    .from("admin_products")
     .select(`id, name, stock_quantity, cost_price, brand, category`)
     .order("name")
     .limit(200);
@@ -493,7 +493,7 @@ const SupplierOrdersPage = () => {
 
           if (item.variant_id) {
             const { data: variant } = await supabase
-              .from("product_variants")
+              .from("admin_product_variants")
               .select("stock_quantity, cost_price")
               .eq("id", item.variant_id)
               .single();
@@ -510,7 +510,7 @@ const SupplierOrdersPage = () => {
             }
           } else {
             const { data: product } = await supabase
-              .from("products")
+              .from("admin_products")
               .select("stock_quantity, cost_price")
               .eq("id", item.product_id)
               .single();

@@ -52,10 +52,10 @@ const PriceManagementPage = () => {
     queryKey: ["priceManagementProducts"],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("products")
+        .from("admin_products")
         .select(`
           id, name, price, pix_price, cost_price, brand, category,
-          product_variants (id, flavor_id, volume_ml, color, price, pix_price, cost_price, flavors(name))
+          product_variants:admin_product_variants(id, flavor_id, volume_ml, color, price, pix_price, cost_price, flavors(name))
         `)
         .order("name");
       if (error) throw error;
