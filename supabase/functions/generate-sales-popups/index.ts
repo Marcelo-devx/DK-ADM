@@ -14,7 +14,14 @@ serve(async (req) => {
   }
 
   try {
-    console.log("[generate-sales-popups] Starting generation...")
+    const token = req.headers.get('Authorization')?.match(/^Bearer\s+(\S+)$/i)?.[1]
+    if (!token) {
+      console.warn('[generate-sales-popups] Requisição recusada: credencial ausente')
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
     const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
@@ -23,6 +30,31 @@ serve(async (req) => {
       throw new Error('Missing Supabase credentials')
     }
 
+    if (token !== supabaseServiceKey) {
+      const caller = createClient(supabaseUrl, Deno.env.get('SUPABASE_ANON_KEY') ?? '', {
+        global: { headers: { Authorization: `Bearer ${token}` } },
+        auth: { persistSession: false },
+      })
+      const { data: userData, error: userError } = await caller.auth.getUser(token)
+      if (userError || !userData.user) {
+        console.warn('[generate-sales-popups] Requisição recusada: credencial inválida')
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+      const { data: role, error: roleError } = await caller.rpc('get_my_role')
+      const { data: blocked, error: blockedError } = await caller.rpc('is_account_blocked')
+      if (roleError || blockedError || blocked !== false || !['adm', 'gerente_geral'].includes(role)) {
+        console.warn('[generate-sales-popups] Requisição recusada: usuário sem autorização')
+        return new Response(JSON.stringify({ error: 'Forbidden' }), {
+          status: 403,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+    }
+
+    console.log('[generate-sales-popups] Iniciando geração autorizada')
     const supabase = createClient(supabaseUrl, supabaseServiceKey)
 
     // Chamar a função RPC para gerar os popups
