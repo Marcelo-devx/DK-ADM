@@ -28,13 +28,9 @@ Arquivo: `src/pages/MyProfile.tsx`.
 - Retorno limitado a `id` para verificar que uma linha foi atualizada.
 - Mantida a regra existente de Pix na próxima compra após alteração de dados.
 
-### Testador de APIs n8n
+### n8n — fora do escopo por solicitação do usuário
 
-Arquivo: `src/pages/dashboard/N8nIntegration.tsx`.
-
-- Chamadas com query string, inclusive `get-order-details?id=...`, passam pelo cliente Supabase.
-- Um segredo de integração configurado continua sendo enviado como bearer. Sem segredo, não é mais enviado bearer vazio/indefinido: o cliente usa a sessão da equipe.
-- A autorização efetiva permanece responsabilidade da função publicada. Não foi testada consulta real de pedido nem envio para n8n.
+O ajuste anterior no testador de APIs foi desfeito, restaurando `src/pages/dashboard/N8nIntegration.tsx` à versão anterior ao alinhamento. As correções de Meu Perfil foram mantidas. Não fazer novas adaptações ou testes de reenvio n8n sem autorização explícita.
 
 ## Fluxos não encontrados no frontend deste painel
 
@@ -44,22 +40,20 @@ Não existe aqui a página de confirmação/checkout visitante da loja. Não foi
 
 O modal administrativo registra método de pagamento e chama `create_order`; não chama cobrança Mercado Pago. Edição de métodos em pedidos existentes e gestão de credenciais não ativam cobranças por si sós. Nenhum bloqueio de cartão no servidor foi alterado ou revalidado nesta etapa.
 
-## Pendência: contrato de dispatch-webhook e fontes locais antigas
+## Fontes locais antigas e pendência cancelada
 
-O botão de reenvio manual usa `dispatch-webhook` com `{ event_type, payload: { id } }` e espera os retornos `skipped`/`dispatched`/`message`. O resumo fornecido pela loja menciona destino HTTPS cadastrado e ativo, mas não informa o payload completo e a resposta da versão publicada.
+A investigação/adaptação de `dispatch-webhook` foi cancelada a pedido do usuário. Não é necessário obter o contrato da loja para continuar esta tarefa, pois n8n está fora do escopo.
 
-A fonte local de `supabase/functions/dispatch-webhook/index.ts` é anterior às proteções descritas. Ela não foi usada como evidência da implantação e não foi editada/republicada. Não foi possível acessar o repositório da loja pela referência disponível nesta conversa.
+A fonte local de `supabase/functions/dispatch-webhook/index.ts` é anterior às proteções descritas pela loja. Ela não foi usada como evidência da implantação e não foi editada/republicada.
 
-Antes de adaptar o reenvio, obter da loja o código atual ou o contrato exato de request/response do endpoint implantado. Não adivinhar campos nem substituir o reenvio pelo disparo de `trigger-integration`.
-
-**Não republicar fontes locais antigas de funções compartilhadas.** Antes de qualquer alteração futura nessas funções, comparar com a versão corrigida da loja. Esta etapa não sincronizou as cópias de backend dos dois repositórios.
+**Não republicar fontes locais antigas de funções compartilhadas.** Antes de qualquer alteração futura autorizada nessas funções, comparar com a versão corrigida da loja. Esta etapa não sincronizou as cópias de backend dos dois repositórios.
 
 ## Verificação e publicação
 
-- Checagem TypeScript dos dois arquivos alterados aprovada.
+- Checagem TypeScript dos arquivos de frontend alterados inicialmente aprovada; o ajuste do testador n8n foi posteriormente revertido.
 - Inspeção estática dos chamadores e consultas de metadados/definições no banco, somente leitura.
 - Sem testes HTTP de Edge Functions, sessão real de equipe/cliente, alterações de perfil, pedidos, cobranças, emails, uploads ou estoque.
-- Build e publicação não são equivalentes. Esta alteração isolada de lógica cliente não exigiu build para investigar o backend; publicar este frontend atualizado para disponibilizar a correção de perfil e testador.
-- Permanecem pendentes testes funcionais de perfil e APIs com credenciais autorizadas, reenvio n8n após confirmação do contrato, envios de email, concorrência e pagamentos positivos.
+- Build e publicação não são equivalentes. Publicar o frontend atualizado para disponibilizar a correção de perfil e a reversão do ajuste do testador.
+- Permanecem sem verificação funcional o salvamento de perfil, envios de email, concorrência e pagamentos positivos. Não realizar testes de n8n sem autorização explícita.
 
 Esta etapa verifica compatibilidade específica; não conclui a auditoria global nem garante segurança absoluta.

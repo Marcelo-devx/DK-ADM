@@ -435,22 +435,36 @@ const N8nIntegrationPage = () => {
         }
     } else {
         try {
-            const functionPath = testItem.path.replace(/^\//, '');
-            const integrationToken = token.trim() || settings?.value?.trim();
-            const options: any = {
-                method: testItem.method,
-            };
+            const pathParts = testItem.path.split('?');
+            const functionName = pathParts[0].replace('/', '');
+            const queryString = pathParts[1];
 
-            // Sem segredo de integração, o cliente envia a sessão da equipe.
-            if (integrationToken) {
-                options.headers = { Authorization: `Bearer ${integrationToken}` };
+            let url = functionName;
+            if (queryString) {
+                const fullUrl = `${baseUrl}${testItem.path}`;
+                const response = await fetch(fullUrl, {
+                    method: testItem.method,
+                    headers: {
+                        'Authorization': `Bearer ${token || settings?.value}`,
+                        'Content-Type': 'application/json'
+                    }
+                });
+                
+                const data = await response.json();
+                setTestResponse(data);
+                return;
             }
 
+            const options: any = {
+                method: testItem.method,
+                headers: { 'Authorization': `Bearer ${token}` }
+            };
+            
             if (testItem.method === 'POST') {
                 options.body = JSON.parse(testBody);
             }
 
-            const { data, error } = await supabase.functions.invoke(functionPath, options);
+            const { data, error } = await supabase.functions.invoke(functionName, options);
             if(error) throw error;
             setTestResponse(data);
         } catch (e: any) {
