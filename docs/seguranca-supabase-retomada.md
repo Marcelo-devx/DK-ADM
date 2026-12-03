@@ -135,3 +135,11 @@ A leitura direta de `cost_price` foi restringida também para `authenticated`, a
 
 Inventário de arquivos/consultas, regras das views, funções de reajuste, verificações e orientações de publicação: [Custos do catálogo — acesso exclusivo de equipe](catalogo-custos-acesso-equipe.md). Publicar o DK - ADM atualizado para substituir as consultas antigas de custos.
 
+## Alinhamento posterior com a loja
+
+A loja informou novos contratos de segurança publicados no projeto compartilhado. O banco atual confirma que `check_cpf_exists` deixou de aceitar clientes comuns; Meu Perfil agora faz apenas validação local de formato e deixa a exclusividade para o trigger de salvamento existente. O testador de APIs n8n foi adaptado para usar sessão de equipe quando não há segredo de integração.
+
+Nenhum recurso compartilhado foi alterado nesta adaptação. Fontes locais antigas de Edge Functions não devem sobrescrever as versões corrigidas na loja. Cartão permanece bloqueado conforme a restrição atual do usuário; não foi ativado nem testado neste painel. `trigger-integration` (A5) permaneceu intocado.
+
+Evidências, arquivos e pendência do contrato de reenvio `dispatch-webhook`: [Alinhamento com os contratos da loja](alinhamento-contratos-loja.md).
+

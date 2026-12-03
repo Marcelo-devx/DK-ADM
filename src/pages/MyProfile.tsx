@@ -27,7 +27,10 @@ import { SalesPopupDisplay } from "@/components/SalesPopupDisplay";
 const profileSchema = z.object({
   first_name: z.string().optional(),
   last_name: z.string().optional(),
-  cpf_cnpj: z.string().optional(),
+  cpf_cnpj: z.string().refine((value) => {
+    if (!value.trim()) return true;
+    return /^[\d.\-/\s]+$/.test(value) && [11, 14].includes(value.replace(/\D/g, "").length);
+  }, "Informe um CPF com 11 dígitos ou CNPJ com 14 dígitos.").optional(),
   gender: z.string().optional(),
   phone: z.string().optional(),
   cep: z.string().optional(),
@@ -79,24 +82,29 @@ const MyProfilePage = () => {
 
   const updateProfileMutation = useMutation({
     mutationFn: async ({ values, forcePix }: { values: ProfileFormValues, forcePix: boolean }) => {
+      const { data: { user: authenticatedUser }, error: authError } = await supabase.auth.getUser();
+      if (authError || !authenticatedUser) throw new Error("Não foi possível salvar os dados cadastrais.");
+
       const updateData = { ...values, force_pix_on_next_purchase: forcePix };
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("profiles")
         .update(updateData)
-        .eq("id", user!.id);
-      if (error) throw new Error(error.message);
+        .eq("id", authenticatedUser.id)
+        .select("id")
+        .single();
+      if (error || !data) throw new Error("Não foi possível salvar os dados cadastrais.");
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["profile", user?.id] });
       showSuccess("Perfil atualizado com sucesso!");
       setConfirmAlertOpen(false);
     },
-    onError: (error: Error) => {
-      showError(`Erro ao atualizar perfil: ${error.message}`);
+    onError: () => {
+      showError("Não foi possível salvar os dados cadastrais. Confira as informações ou contate a loja.");
     },
   });
 
-  const onSubmit = async (values: ProfileFormValues) => {
+  const onSubmit = (values: ProfileFormValues) => {
     let dataChanged = false;
     const formKeys = Object.keys(values) as (keyof ProfileFormValues)[];
 
@@ -112,25 +120,6 @@ const MyProfilePage = () => {
     if (!dataChanged) {
       showSuccess("Nenhuma alteração detectada.");
       return;
-    }
-
-    // Validar CPF duplicado: só bloqueia se o CPF pertence a OUTRO usuário
-    // Compara apenas dígitos para ignorar diferenças de formatação
-    const newCpf = (values.cpf_cnpj || "").replace(/\D/g, "").trim();
-    const currentCpf = (profile?.cpf_cnpj || "").replace(/\D/g, "").trim();
-
-    if (newCpf && newCpf !== currentCpf && newCpf.length >= 11) {
-      const { data: cpfExists, error: cpfCheckError } = await supabase
-        .rpc("check_cpf_exists", { cpf_input: newCpf, exclude_user_id: user!.id });
-
-      if (cpfCheckError) {
-        showError("Não foi possível verificar o CPF/CNPJ. Tente novamente.");
-        return;
-      }
-      if (cpfExists === true) {
-        showError("Este CPF/CNPJ já está cadastrado em outra conta. Verifique os dados e tente novamente.");
-        return;
-      }
     }
 
     setFormData(values);
